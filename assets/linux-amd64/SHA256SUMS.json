@@ -6,6 +6,6 @@
   "masterdns-server": "68f4798a69e87207e4dfe0b2cf154fa80caa369553113a10449ca69e699f12ab",
   "openvpn-ws": "63afbe20c1059d287a3eda7e9a054ef2d23ec56dee5df9b22fc408babee74fb3",
   "slipstream-server": "236b76c41211510ee94ee61616bb2ae8735c70bd6cf9df00d3c668c2837c6f93",
-  "ssh-server": "9eb15a0268daea2014797dca5cd11ec7a9a862a5e8ff3839eaee130538c1ca44",
+  "ssh-server": "e1de1769132700ff1a3dac4b84e74b0f263b0c4957183b662b24af0e079288ff",
   "xray": "8255dd939c34cf966cc91517b6324dd3c8d0bcf49ffac8beca049a38c46845ed"
 }
