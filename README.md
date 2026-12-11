@@ -40,14 +40,54 @@ plain and TLS-wrapped payloads. Individual DNS routes use names such as
 `slowdns-ssh` or `slipstream-openvpn`. A DNS or WebSocket tunnel can create its
 backend on loopback automatically.
 
-| Tunnel | Selection |
-| --- | --- |
-| SSH direct, WebSocket, HTTP CONNECT, TLS/WSS | `ssh`, `ssh-ws`, `ssh-proxy`, `ssh-tls` |
-| OpenVPN TCP, UDP, raw TLS, HTTP/WebSocket, and HTTPS/WSS | `openvpn-tcp`, `openvpn-udp`, `openvpn-tls`, `openvpn-ws`, `openvpn-wss` |
-| Hysteria v1 and Hysteria v2 | `hy1`, `hy2` |
-| SlowDNS, Slipstream, and MasterDNS | `slowdns`, `slipstream`, `masterdns` |
-| Xray protocols | `vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http` and their `-payload` and `-payload-tls` routes |
-| WireGuard | `wireguard` |
+### Default ports
+
+These are the incoming ports for a fresh install. Open the ports and transports
+for the tunnels you select.
+
+| Tunnel | Selection | Default port |
+| --- | --- | --- |
+| SSH | `ssh` | 2222/TCP |
+| SSH WebSocket / HTTP payload | `ssh-ws` | 8080/TCP |
+| SSH HTTP CONNECT | `ssh-proxy` | 3128/TCP |
+| SSH TLS / WSS | `ssh-tls` | 443/TCP |
+| OpenVPN TCP | `openvpn-tcp` | 1194/TCP |
+| OpenVPN UDP | `openvpn-udp` | 1194/UDP |
+| OpenVPN over TLS | `openvpn-tls` | 9443/TCP |
+| OpenVPN HTTP payload / WebSocket | `openvpn-ws` | 8082/TCP |
+| OpenVPN HTTPS payload / WSS | `openvpn-wss` | 8443/TCP |
+| Hysteria 1 | `hy1` | 36713/UDP |
+| Hysteria 2 | `hy2` | 443/UDP |
+| Xray VLESS | `vless` | 10001/TCP |
+| Xray VMess | `vmess` | 10002/TCP |
+| Xray Trojan | `trojan` | 8444/TCP |
+| Xray Shadowsocks | `shadowsocks` | 8388/TCP and 8388/UDP |
+| Xray SOCKS5 | `socks` | 1080/TCP |
+| Xray HTTP proxy | `http` | 8118/TCP |
+| WireGuard | `wireguard` | 51820/UDP |
+| SlowDNS, Slipstream, and MasterDNS | `slowdns`, `slipstream`, `masterdns` | 53/UDP (shared) |
+
+Xray payload routes use these TCP ports.
+
+| Xray base selection | `-payload` (HTTP / WS) | `-payload-tls` (HTTPS / WSS) |
+| --- | --- | --- |
+| `vless` | 20400 | 20401 |
+| `vmess` | 20402 | 20403 |
+| `trojan` | 20404 | 20405 |
+| `shadowsocks` | 20406 | 20407 |
+| `socks` | 20408 | 20409 |
+| `http` | 20410 | 20411 |
+
+Preview the ports for all tunnels without installing them.
+
+```sh
+./install.sh --host vpn.example.net --tunnels all --plan
+```
+
+Choose different ports during setup or pass `--port ssh=2223`. For DNS, use
+`--port dns=PORT` to change the shared port. On an installed server, run
+`sudo httptweak-server status` or choose **1** in the management menu to see
+the active listener ports.
 
 OpenVPN requires `/dev/net/tun`. WireGuard uses the Linux kernel, listens on
 all interfaces, and generates one client peer. If a local DNS stub occupies
