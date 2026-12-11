@@ -48,19 +48,19 @@ for the tunnels you select.
 | Tunnel | Selection | Default port |
 | --- | --- | --- |
 | SSH | `ssh` | 2222/TCP |
-| SSH WebSocket / HTTP payload | `ssh-ws` | 80/TCP |
+| SSH WebSocket / HTTP payload | `ssh-ws` | 80/TCP (shared) |
 | SSH HTTP CONNECT | `ssh-proxy` | 3128/TCP and 8080/TCP |
-| SSH TLS / WSS | `ssh-tls` | 443/TCP |
+| SSH TLS / WSS | `ssh-tls` | 443/TCP (shared) |
 | OpenVPN TCP | `openvpn-tcp` | 1194/TCP |
 | OpenVPN UDP | `openvpn-udp` | 1194/UDP |
-| OpenVPN over TLS | `openvpn-tls` | 9443/TCP |
-| OpenVPN HTTP payload / WebSocket | `openvpn-ws` | 8082/TCP |
-| OpenVPN HTTPS payload / WSS | `openvpn-wss` | 8443/TCP |
+| OpenVPN over TLS | `openvpn-tls` | 443/TCP (shared) |
+| OpenVPN HTTP payload / WebSocket | `openvpn-ws` | 80/TCP (shared) |
+| OpenVPN HTTPS payload / WSS | `openvpn-wss` | 443/TCP (shared) |
 | Hysteria 1 | `hy1` | 36713/UDP |
 | Hysteria 2 | `hy2` | 443/UDP |
-| Xray VLESS | `vless` | 10001/TCP |
-| Xray VMess | `vmess` | 10002/TCP |
-| Xray Trojan | `trojan` | 8444/TCP |
+| Xray VLESS | `vless` | 80/TCP (WS), 443/TCP (TLS/WSS), 10001/TCP (dedicated) |
+| Xray VMess | `vmess` | 80/TCP (WS), 443/TCP (TLS/WSS), 10002/TCP (dedicated) |
+| Xray Trojan | `trojan` | 80/TCP (WS), 443/TCP (TLS/WSS), 8444/TCP (dedicated) |
 | Xray Shadowsocks | `shadowsocks` | 8388/TCP and 8388/UDP |
 | Xray SOCKS5 | `socks` | 1080/TCP |
 | Xray HTTP proxy | `http` | 8118/TCP |
@@ -90,16 +90,15 @@ the second SSH HTTP CONNECT listener. Upgrades keep saved ports. To adopt the
 SSH defaults on an existing server with both SSH routes enabled, run
 `sudo httptweak-server configure --port ssh-ws=80 --port ssh-proxy-alt=8080`.
 
-Use [shared ports](#shared-ports-80-and-443) to serve several tunnels on TCP
-ports 80 and 443. To check the ports in use, run `sudo httptweak-server status`
-or choose **1** in the management menu.
+To check the ports in use, run `sudo httptweak-server status` or choose **1**
+in the management menu.
 
 ### Shared ports 80 and 443
 
-Add `--shared-ports` during installation or choose **9** in the management
-menu. The gateway routes HTTP and WebSocket requests on 80/TCP by path. It
-routes TLS and WSS on 443/TCP by the client's TLS server name (SNI). The route
-must be selected for its shared endpoint to be available.
+Fresh installs share 80/TCP for HTTP and WebSocket and 443/TCP for TLS and WSS
+when you select compatible routes. The gateway routes HTTP by path and TLS by
+the client's server name (SNI). Upgrades keep the existing mode and ports.
+Choose **9** in the management menu to enable sharing on an existing server.
 
 | Tunnel selection | HTTP or WebSocket path on 80/TCP | TLS or WSS server name on 443/TCP |
 | --- | --- | --- |
@@ -111,9 +110,8 @@ must be selected for its shared endpoint to be available.
 
 ```sh
 sudo ./install.sh --host vpn.example.net \
-  --tunnels ssh,ssh-ws,ssh-tls,openvpn-ws,openvpn-tls,openvpn-wss,vless,vmess \
-  --shared-ports --shared-raw ssh
-sudo httptweak-server configure --shared-ports --shared-raw ssh
+  --tunnels ssh,ssh-ws,ssh-tls,openvpn-ws,openvpn-tls,openvpn-wss,vless,vmess
+sudo httptweak-server configure --shared-ports
 ```
 
 Use `--shared-raw` to pick one enabled raw TCP tunnel on port 80. The choices
@@ -122,15 +120,18 @@ and WebSocket only. Plain TCP clients without an HTTP path are sent to that one
 backend. To put multiple TCP tunnels on port 443, use their exported TLS profiles
 with their individual SNI names.
 
-The hostname under `--host` is the address clients dial. It also supplies the
-default base name for the example SNI names. Use `--shared-domain vpn.example.net`
-to set a different base or when `--host` is an IP address. Enter the exported SNI
-in the app and trust `shared-tls.crt` where supported. Exported Xray JSON includes
-TLS trust. Use the `shared-` profiles for all shared transports. On port 80,
-preserve the routing path when editing the HTTP payload. On port 443, preserve
-the profile's SNI. Dedicated listeners on other ports remain available.
+The address under `--host` is where clients connect. The installer derives the
+SNI names from that hostname or generates names when you supply an IPv4 address.
+Use `--shared-domain vpn.example.net` to set a different base. Enter the exported
+SNI in the app and trust `shared-tls.crt` where supported. For Xray WS, TLS, and
+WSS, import the matching `shared-…-xray.json` profile. On port 80, keep the
+routing path when editing the HTTP payload. On port 443, keep the profile's SNI.
+If you assign a different port to a shared SSH or OpenVPN route, its standard
+profile uses the dedicated port and the `shared-` profile stays available.
 
-Turn the gateway off with `sudo httptweak-server configure --no-shared-ports`.
+Use `--no-shared-ports` during setup or turn the gateway off with
+`sudo httptweak-server configure --no-shared-ports`. The dedicated OpenVPN
+WebSocket, WSS, and TLS ports are 8082, 8443, and 9443 respectively.
 If you set several dedicated listener ports to the same value, assign them
 distinct ports in the same command.
 
