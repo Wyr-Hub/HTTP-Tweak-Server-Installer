@@ -1,0 +1,11 @@
+{
+  "dns-router": "945bf1dc8e017d97d9a6730946fdd3152e940c75ced32b2fcb15fe79cccf2115",
+  "dnstt-server": "dd5057744cc65ab5831ce21603fa1b8ab08285919422e36da2e791b15af5edcb",
+  "hysteria-server": "41dc8bc3fff6fc1f031666eb294f10b481b80b66229d7c6aca88398d0fba839d",
+  "hysteria2-server": "907ba8c9693edb104b20582681fb7dc15639d5b64a9cbb616a7b539190a86691",
+  "masterdns-server": "68f4798a69e87207e4dfe0b2cf154fa80caa369553113a10449ca69e699f12ab",
+  "openvpn-ws": "63afbe20c1059d287a3eda7e9a054ef2d23ec56dee5df9b22fc408babee74fb3",
+  "slipstream-server": "236b76c41211510ee94ee61616bb2ae8735c70bd6cf9df00d3c668c2837c6f93",
+  "ssh-server": "9eb15a0268daea2014797dca5cd11ec7a9a862a5e8ff3839eaee130538c1ca44",
+  "xray": "8255dd939c34cf966cc91517b6324dd3c8d0bcf49ffac8beca049a38c46845ed"
+}
