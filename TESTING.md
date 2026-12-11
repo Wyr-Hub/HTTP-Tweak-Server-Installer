@@ -1,5 +1,20 @@
 # Validation
 
+## v0.2.5 shared-port defaults
+
+The Debian 12 install selected all 42 routes without a shared-port flag.
+The standard SSH and OpenVPN WebSocket profiles used 80/TCP. The OpenVPN TLS
+and WSS profiles and SSH TLS/WSS used 443/TCP. Direct OpenVPN used 1194/TCP
+and 1194/UDP. SSH, OpenVPN, VLESS, VMess, and Trojan connected on the shared
+listeners. The preview and wizard also showed the new defaults.
+
+An upgrade from v0.2.4 kept a custom OpenVPN port and the existing dedicated
+profiles. A fresh install could add a custom port and turn sharing off.
+Regression tests also covered choosing a dedicated setup, IPv4-based SNI names,
+and duplicate ports. Physical iOS and Android retesting is pending.
+
+## v0.2.4 installer validation
+
 The v0.2.4 installer ran on a Debian 12 x86-64 systemd VM. All 42 routes
 started together with shared ports enabled. A fresh OpenVPN install listened
 on 1194/TCP and 1194/UDP. Updating an existing install kept its saved alternate
