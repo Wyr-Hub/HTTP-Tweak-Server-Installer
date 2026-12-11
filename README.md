@@ -51,8 +51,8 @@ for the tunnels you select.
 | SSH WebSocket / HTTP payload | `ssh-ws` | 80/TCP |
 | SSH HTTP CONNECT | `ssh-proxy` | 3128/TCP and 8080/TCP |
 | SSH TLS / WSS | `ssh-tls` | 443/TCP |
-| OpenVPN TCP | `openvpn-tcp` | 1194/TCP plus 80/TCP when SSH WebSocket leaves it available |
-| OpenVPN UDP | `openvpn-udp` | 1194/UDP plus 53/UDP when the DNS tunnels leave it available |
+| OpenVPN TCP | `openvpn-tcp` | 1194/TCP |
+| OpenVPN UDP | `openvpn-udp` | 1194/UDP |
 | OpenVPN over TLS | `openvpn-tls` | 9443/TCP |
 | OpenVPN HTTP payload / WebSocket | `openvpn-ws` | 8082/TCP |
 | OpenVPN HTTPS payload / WSS | `openvpn-wss` | 8443/TCP |
@@ -85,20 +85,14 @@ Preview the ports for all tunnels without installing them.
 ```
 
 Choose different ports during setup or pass `--port ssh=2223`. For DNS, use
-`--port dns=PORT` to change the shared port. Set `ssh-proxy-alt`,
-`openvpn-tcp-alt`, or `openvpn-udp-alt` to a different port or set it to `0`
-to disable that listener. Upgrades keep saved ports. To use the new SSH ports
-on an upgraded server with both SSH routes selected, run
+`--port dns=PORT` to change the shared port. Set `ssh-proxy-alt=0` to disable
+the second SSH HTTP CONNECT listener. Upgrades keep saved ports. To adopt the
+SSH defaults on an existing server with both SSH routes enabled, run
 `sudo httptweak-server configure --port ssh-ws=80 --port ssh-proxy-alt=8080`.
 
-Each IP address and transport can have one listener per port. If SSH WebSocket
-uses 80/TCP or a DNS tunnel uses 53/UDP, the installer skips the corresponding
-alternate OpenVPN listener and keeps its 1194 listener. Use [shared ports](#shared-ports-80-and-443)
-to serve several TCP tunnels from the same address and port.
-
-On an installed server, run
-`sudo httptweak-server status` or choose **1** in the management menu to see
-the active listener ports.
+Use [shared ports](#shared-ports-80-and-443) to serve several tunnels on TCP
+ports 80 and 443. To check the ports in use, run `sudo httptweak-server status`
+or choose **1** in the management menu.
 
 ### Shared ports 80 and 443
 
@@ -146,8 +140,7 @@ UDP/53, use `--bind` with the server IPv4 address that receives tunnel traffic
 so the DNS router can use port 53 on that interface. OpenVPN and WireGuard enable IPv4 forwarding and install
 iptables rules scoped to their tunnel interfaces and address ranges. The
 installer uses `10.79.10.0/24` for OpenVPN TCP, `10.79.11.0/24` for OpenVPN
-UDP, and `10.79.12.0/24` for WireGuard. Alternate OpenVPN TCP and UDP listeners
-have their own subnets, `10.79.13.0/24` and `10.79.14.0/24` respectively.
+UDP, and `10.79.12.0/24` for WireGuard.
 
 ## Manage and repair
 
