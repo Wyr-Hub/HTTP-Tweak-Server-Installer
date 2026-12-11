@@ -93,12 +93,52 @@ on an upgraded server with both SSH routes selected, run
 
 Each IP address and transport can have one listener per port. If SSH WebSocket
 uses 80/TCP or a DNS tunnel uses 53/UDP, the installer skips the corresponding
-alternate OpenVPN listener and keeps its 1194 listener. SSH TLS/WSS and OpenVPN
-over TLS both use TCP. Give them different ports when enabled together.
+alternate OpenVPN listener and keeps its 1194 listener. Use [shared ports](#shared-ports-80-and-443)
+to serve several TCP tunnels from the same address and port.
 
 On an installed server, run
 `sudo httptweak-server status` or choose **1** in the management menu to see
 the active listener ports.
+
+### Shared ports 80 and 443
+
+Add `--shared-ports` during installation or choose **9** in the management
+menu. The gateway routes HTTP and WebSocket requests on 80/TCP by path. It
+routes TLS and WSS on 443/TCP by the client's TLS server name (SNI). The route
+must be selected for its shared endpoint to be available.
+
+| Tunnel selection | HTTP or WebSocket path on 80/TCP | TLS or WSS server name on 443/TCP |
+| --- | --- | --- |
+| SSH (`ssh-ws`, `ssh-tls`) | `/ssh` | `ssh.vpn.example.net` for SSH TLS or WSS |
+| OpenVPN (`openvpn-ws`, `openvpn-tls`, `openvpn-wss`) | `/openvpn` | `openvpn-tls.vpn.example.net` or `openvpn-wss.vpn.example.net` |
+| Xray VLESS (`vless`) | `/vless` | `vless-tls.vpn.example.net` or `vless-wss.vpn.example.net` |
+| Xray VMess (`vmess`) | `/vmess` | `vmess-tls.vpn.example.net` or `vmess-wss.vpn.example.net` |
+| Xray Trojan (`trojan`) | `/trojan` | `trojan-tls.vpn.example.net` or `trojan-wss.vpn.example.net` |
+
+```sh
+sudo ./install.sh --host vpn.example.net \
+  --tunnels ssh,ssh-ws,ssh-tls,openvpn-ws,openvpn-tls,openvpn-wss,vless,vmess \
+  --shared-ports --shared-raw ssh
+sudo httptweak-server configure --shared-ports --shared-raw ssh
+```
+
+Use `--shared-raw` to pick one enabled raw TCP tunnel on port 80. The choices
+are `ssh`, `openvpn-tcp`, `vless`, `vmess`, or `trojan`. Use `none` for HTTP
+and WebSocket only. Plain TCP clients without an HTTP path are sent to that one
+backend. To put multiple TCP tunnels on port 443, use their exported TLS profiles
+with their individual SNI names.
+
+The hostname under `--host` is the address clients dial. It also supplies the
+default base name for the example SNI names. Use `--shared-domain vpn.example.net`
+to set a different base or when `--host` is an IP address. Enter the exported SNI
+in the app and trust `shared-tls.crt` where supported. Exported Xray JSON includes
+TLS trust. Use the `shared-` profiles for all shared transports. On port 80,
+preserve the routing path when editing the HTTP payload. On port 443, preserve
+the profile's SNI. Dedicated listeners on other ports remain available.
+
+Turn the gateway off with `sudo httptweak-server configure --no-shared-ports`.
+If you set several dedicated listener ports to the same value, assign them
+distinct ports in the same command.
 
 OpenVPN requires `/dev/net/tun`. WireGuard uses the Linux kernel, listens on
 all interfaces, and generates one client peer. If a local DNS stub occupies
