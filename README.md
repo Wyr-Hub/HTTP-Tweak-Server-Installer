@@ -30,6 +30,8 @@ Preview or run the same installation from a script.
 sudo ./install.sh --host vpn.example.net --tunnels ssh,openvpn-udp --port ssh=2222
 ```
 
+![Installer preview showing selected tunnels and listening ports](docs/screenshots/installer-setup.png)
+
 Use `--tunnels all` for the full selection available in the bundle. The
 `ssh-family`, `openvpn-family`, `xray`, `slowdns`, `slipstream`, and `masterdns`
 groups are shortcuts. The `openvpn-payload` group selects HTTP and HTTPS
@@ -60,6 +62,8 @@ server configuration for its protocol.
 
 Run `sudo httptweak-server` to see service status, change ports or credentials,
 add or remove tunnels, export profiles, or control services. Select **7** for maintenance.
+
+![Server management menu for status, configuration, and maintenance](docs/screenshots/management-menu.png)
 
 ```sh
 sudo httptweak-server status
