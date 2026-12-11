@@ -1,2 +1,158 @@
-# HTTP-Tweak-Server-Installer
-Install and manage HTTP Tweak tunnel servers on Debian and Ubuntu.
+# HTTP Tweak Server Installer
+
+Install and manage tunnel servers for the HTTP Tweak Android and iOS apps on a
+Debian or Ubuntu x86-64 VPS with systemd. A single installer can set up one
+tunnel, a group, or every tunnel included in its downloaded bundle.
+
+## Install
+
+Download the Linux archive and its matching SHA-256 file from [Releases](https://github.com/Wyr-Hub/HTTP-Tweak-Server-Installer/releases). Run
+these commands on the server after transferring both files.
+
+```sh
+sha256sum -c httptweak-server-linux-amd64.tar.gz.sha256
+tar -xzf httptweak-server-linux-amd64.tar.gz
+cd httptweak-server-linux-amd64
+sudo ./install.sh
+```
+
+The wizard asks for the DNS name or IPv4 address that clients use, the tunnels
+to install, and the listening ports. It generates a password and keys for this
+server and installs any missing OS packages. Keep your VPS SSH session open
+while setting up the tunnels. Open each selected port and transport in your VPS
+provider’s firewall.
+
+Preview or run the same installation from a script.
+
+```sh
+./install.sh --list
+./install.sh --host vpn.example.net --tunnels ssh,openvpn-udp --port ssh=2222 --plan
+sudo ./install.sh --host vpn.example.net --tunnels ssh,openvpn-udp --port ssh=2222
+```
+
+Use `--tunnels all` for the full selection available in the bundle. The
+`ssh-family`, `openvpn-family`, `xray`, `slowdns`, `slipstream`, and `masterdns`
+groups are shortcuts. The `openvpn-payload` group selects HTTP and HTTPS
+relays. The `xray-payload` group selects all six Xray protocols over both
+plain and TLS-wrapped payloads. Individual DNS routes use names such as
+`slowdns-ssh` or `slipstream-openvpn`. A DNS or WebSocket tunnel can create its
+backend on loopback automatically.
+
+| Tunnel | Selection |
+| --- | --- |
+| SSH direct, WebSocket, HTTP CONNECT, TLS/WSS | `ssh`, `ssh-ws`, `ssh-proxy`, `ssh-tls` |
+| OpenVPN TCP, UDP, raw TLS, HTTP/WebSocket, and HTTPS/WSS | `openvpn-tcp`, `openvpn-udp`, `openvpn-tls`, `openvpn-ws`, `openvpn-wss` |
+| Hysteria v1 and Hysteria v2 | `hy1`, `hy2` |
+| SlowDNS, Slipstream, and MasterDNS | `slowdns`, `slipstream`, `masterdns` |
+| Xray protocols | `vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http` and their `-payload` and `-payload-tls` routes |
+| WireGuard | `wireguard` |
+
+OpenVPN requires `/dev/net/tun`. WireGuard uses the Linux kernel, listens on
+all interfaces, and generates one client peer. If a local DNS stub occupies
+UDP/53, use `--bind` with the server IPv4 address that receives tunnel traffic
+so the DNS router can use port 53 on that interface. OpenVPN and WireGuard enable IPv4 forwarding and install
+iptables rules scoped to their tunnel interfaces and address ranges. The
+installer’s default VPN subnets are `10.79.10.0/24`, `10.79.11.0/24`, and
+`10.79.12.0/24`. Each tunnel installs one
+server configuration for its protocol.
+
+## Manage and repair
+
+Run `sudo httptweak-server` to see service status, change ports or credentials,
+add or remove tunnels, export profiles, or control services. Select **7** for maintenance.
+
+```sh
+sudo httptweak-server status
+sudo httptweak-server configure --enable openvpn-wss --port openvpn-wss=9443
+sudo httptweak-server configure --username traveler --rotate-password
+sudo httptweak-server restart openvpn-wss
+sudo httptweak-server verify
+sudo httptweak-server repair
+sudo httptweak-server reinstall
+sudo httptweak-server update /path/to/extracted-new-bundle
+```
+
+**Repair** restores missing or damaged binaries from a checksum-verified local
+copy. **Reinstall** also rebuilds configs and systemd units from the saved
+settings. **Update** uses a newer extracted bundle and runs the installation
+with the existing settings, credentials, and keys. Configuration changes can
+briefly interrupt current tunnels. An SSH service stop affects every route
+served by that SSH process. To close just one SSH listener, remove that route
+from the selection with `configure --disable`.
+
+SSH and OpenVPN share a generated account with Hysteria v1,
+Hysteria v2, Trojan, Shadowsocks, SOCKS, and HTTP. VLESS/VMess use an independent
+generated UUID. WireGuard uses a separate key pair. Re-export after changing a
+port or the shared login.
+
+## Connect from HTTP Tweak
+
+```sh
+sudo httptweak-server export /root/http-tweak-client-profiles
+```
+
+Transfer the relevant files privately. JSON files named after a tunnel give
+the fields to enter in HTTP Tweak. For OpenVPN, import the matching `.ovpn`
+profile in the editor and enter its username and password. For OpenVPN WS, use
+the exported payload. For WSS, also enable TLS and set the exported server
+name. For Xray protocols, use the `-xray.json` profile to retain TLS trust
+settings, or use the exported URI where appropriate. WireGuard uses
+`wireguard.conf`. For SSH, copy the connection settings from the matching export.
+
+## TLS, SNI, and custom payloads
+
+| Setup in HTTP Tweak | Server selection |
+| --- | --- |
+| SSH with TLS and optional payload | `ssh-tls`. Use Payload for HTTP or WebSocket framing before the SSH stream. |
+| OpenVPN with TLS and no payload | `openvpn-tls`. Enable TLS, set SNI, and use the exported OpenVPN TCP profile. |
+| OpenVPN with HTTP payload or WebSocket | `openvpn-ws` or `openvpn-wss`. Enable Payload and add TLS for WSS. |
+| Xray with an outer HTTP payload | Enable the protocol’s `-payload` route, import its Xray JSON, and enable Payload in its tweak. |
+| Xray with an outer HTTPS payload or WSS | Use the `-payload-tls` route, enable Payload + TLS in the tweak, and enter its SNI. |
+| Xray with native WS, HTTPUpgrade, gRPC, or XHTTP | Select the underlying VLESS, VMess, or Trojan protocol and set its Xray network. The generated Xray JSON supplies the matching inner path or service name. |
+
+To set an extra SNI hostname, provide `--tls-name edge.example.net` on the
+first install. The certificate covers both that name and the server address
+given to `--host`. Select TLS 1.2 or TLS 1.3 on clients and use the exported
+SNI and certificate. The native Xray server settings remain distinct from the
+outer TLS and payload selected in the app tweak.
+
+Each payload route exports WebSocket, GET, HEAD, empty POST, HTTP CONNECT, and
+split-write examples. Customize the HTTP path and headers or use the app’s
+payload rotation with a complete accepted request in each alternative. A
+payload sends one HTTP request before the authenticated tunnel stream. The
+relay always connects to the configured tunnel service.
+
+```sh
+sudo ./install.sh --host vpn.example.net --tls-name edge.example.net \
+  --tunnels ssh-tls,openvpn-tls,openvpn-payload,vless-payload-tls
+sudo httptweak-server configure --enable vless --xray-network vless=ws --xray-path vless=/tunnel
+sudo httptweak-server configure --enable vmess --xray-network vmess=grpc --xray-path vmess=/rpc
+```
+
+OpenVPN UDP, Hysteria, and WireGuard use their native UDP transports. SlowDNS, Slipstream, and MasterDNS profiles use the specified
+carrier and backend configuration.
+
+### DNS and TLS
+
+SlowDNS, Slipstream, and MasterDNS have separate zones for SSH, OpenVPN TCP,
+VLESS, and VMess. Set shorter base zones if needed, for example
+`--zone slipstream=s.example.net`. Slipstream zones may be at most 33
+characters including backend prefixes. Each DNS tunnel shares the `dns` port.
+Recursive nameserver delegation requires UDP port 53. A custom DNS port
+requires clients to contact the DNS endpoint directly on that port.
+
+Use `dns-records.txt` and the JSON settings to configure the DNS records and
+client transport. When the server address is an IPv4 literal, provide
+`--zone` for each selected DNS carrier.
+
+The installer creates a certificate for the configured hostname or IP. The
+exported Xray TLS profiles carry its trust certificate. Hysteria 2 can use its
+exported certificate pin. For TLS modes with manual settings, trust the
+exported `server.crt` where supported. Certificate renewal and public CA
+integration are manual.
+
+## Build and distribution
+
+The archive includes the installer, engine checksums, and notices. The server
+generates private profiles and identities at installation time. For component
+sources and distribution terms, see [SOURCES.md](SOURCES.md). See [TESTING.md](TESTING.md) for verification results.

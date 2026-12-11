@@ -1,0 +1,31 @@
+{
+  "sources": {
+    "dnstt": {
+      "repository": "https://www.bamsoftware.com/git/dnstt.git",
+      "ref": "0c5c52a57d899c05428c116898941761a2ed83c2"
+    },
+    "slipstream": {
+      "repository": "https://github.com/Mygod/slipstream-rust",
+      "ref": "v0.1.1"
+    },
+    "xray": {
+      "repository": "https://github.com/XTLS/Xray-core",
+      "ref": "v26.3.27",
+      "sha256": "23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae"
+    },
+    "hysteria": {
+      "repository": "https://github.com/apernet/hysteria",
+      "ref": "v1.3.5",
+      "sha256": "41dc8bc3fff6fc1f031666eb294f10b481b80b66229d7c6aca88398d0fba839d"
+    },
+    "hysteria2": {
+      "repository": "https://github.com/HyNetworks/hysteria",
+      "ref": "app/v2.13.0",
+      "sha256": "907ba8c9693edb104b20582681fb7dc15639d5b64a9cbb616a7b539190a86691"
+    },
+    "masterdnsvpn": {
+      "repository": "https://github.com/masterking32/MasterDnsVPN",
+      "ref": "4144e544d220681a8e8fe808855ac09dcd07c31c"
+    }
+  }
+}
