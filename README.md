@@ -143,6 +143,15 @@ iptables rules scoped to their tunnel interfaces and address ranges. The
 installer uses `10.79.10.0/24` for OpenVPN TCP, `10.79.11.0/24` for OpenVPN
 UDP, and `10.79.12.0/24` for WireGuard.
 
+### Existing nginx and Squid installations
+
+Use local shared gateway ports behind nginx while clients keep ports 80/443.
+`--shared-bind 127.0.0.1 --port shared-http=18080 --port shared-tls=18443`
+moves only the shared gateway. Use `--bind 127.0.0.1` to keep dedicated
+backends local too. If `ssh-proxy` is selected, `--port ssh-proxy-alt=0`
+leaves port 8080 to Squid. See [NGINX.md](NGINX.md) for installation commands,
+WebSocket routing, and TLS passthrough alongside existing HTTPS sites.
+
 ## Manage and repair
 
 Run `sudo httptweak-server` to see service status, change ports or credentials,
