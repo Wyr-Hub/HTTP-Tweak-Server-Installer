@@ -9,7 +9,7 @@ scripts, and component licenses. The executable checksums are in
 | --- | --- |
 | Xray-core | [v26.3.27 release](https://github.com/XTLS/Xray-core/releases/tag/v26.3.27) |
 | DNSTT | [Upstream Git repository](https://www.bamsoftware.com/git/dnstt.git) |
-| Slipstream | [v0.1.1 release](https://github.com/Mygod/slipstream-rust/releases/tag/v0.1.1) |
+| Slipstream | [v0.1.1 source](https://github.com/Mygod/slipstream-rust/tree/c7b265c11dd13d6dfd601bc81d54d61ee9bdde23), with [resource admission patch](patches/slipstream-resource-limits.patch). Built with static OpenSSL 3.6.2; its license is in `licenses/OpenSSL-Apache-2.0.txt`. |
 | MasterDnsVPN | [Pinned upstream revision](https://github.com/masterking32/MasterDnsVPN/tree/4144e544d220681a8e8fe808855ac09dcd07c31c) |
 | Hysteria 1 and 2 | [Upstream releases](https://github.com/HyNetworks/hysteria/releases) |
 | SSH forwarding and DNS and TCP relays | Compiled for this distribution. Dependency notices are in `licenses/`. |

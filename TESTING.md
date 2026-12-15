@@ -1,5 +1,41 @@
 # Validation
 
+## v0.2.8 resource admission (2026-12-16)
+
+The installer removes the small default admission quotas from its SSH engine,
+shared gateway, HTTP/TLS wrappers, DNS router, and SSH UDP forwarding. HCR's
+three count settings use its maximum supported integer; zero would restore
+the old defaults. Slipstream v0.1.1 is rebuilt with the distributed patch so
+zero disables its 256-connection quota while keeping initial hash tables small.
+Systemd task limits are removed and descriptor limits follow Linux's ceiling.
+OpenVPN's required numeric client limit follows that same kernel ceiling.
+Hysteria incoming streams and MasterDNS streams use their protocol ranges.
+
+The updated archive upgraded the v0.2.7 disposable Debian 12 installation with
+all 56 routes selected. All 56 services were active; running processes received
+1048576 file descriptors and unlimited systemd tasks on this fixture. Existing
+nginx and Squid processes predated the upgrade archive and their websites and
+restricted CONNECT listeners stayed available. All eleven engine checksums
+were verified before packaging.
+
+| Check | Result |
+| --- | --- |
+| Installer regression suite | 25 tests passed. |
+| Go SSH and relay suites | Passed with the race detector, including 513 simultaneous SSH/backend and shared-gateway admissions, 257 SSH UDP flows, and zero-limit DNS peer behavior. In-memory listeners avoid dependence on the development host's descriptor limit. |
+| Slipstream source validation | 67 Rust tests passed, including interoperability tests, followed by strict workspace Clippy and formatting checks. A fallback-expiry test race was corrected by receiving the pending reply before forcing the idle timestamp. An equivalent early-return expression was adjusted for the current Clippy rule. |
+| Slipstream QUIC contexts | Native and packaged Linux C regression probes created 257 contexts with the unlimited policy and small initial tables. |
+| HCR concurrency | 40 simultaneous authenticated SSH sessions from one IP, each with two TCP forwarding channels, carried checked payloads without errors. This crosses both old 16-per-IP and 32-total defaults. |
+| Complete data-plane regression | Both mobile BHTTP/HCR cores; SSH; direct/payload/shared Xray routes; all 24 DNS carrier/backend routes; OpenVPN TCP/UDP and DNS TUN/NAT; Hysteria 1/2; WireGuard; and the 12 VLESS/VMess/Trojan WS/HTTPUpgrade/gRPC/XHTTP combinations passed again with the updated engines. |
+| nginx and Squid | SSH WS/TLS/WSS and CONNECT forwarding, OpenVPN WS/TLS/WSS/CONNECT TUN traffic and NAT, password rejection, and restricted Squid destinations passed. |
+
+This is not a claim of literally unlimited capacity or a production load
+rating. [CAPACITY.md](CAPACITY.md) records remaining engine/protocol bounds:
+MasterDNS has 255 session slots per backend instance, current OpenVPN address
+pools are `/24`, and separate WireGuard clients need unique peer keys and
+addresses. Existing Apache/nginx/HAProxy/Squid capacity settings remain under
+their owner's control. Physical devices, carrier networks, Internet throughput,
+and sustained production load were not tested by this update.
+
 ## v0.2.7 complete app tunnel coverage and Apache (2026-12-15)
 
 The shared Android/iOS connection contract was compared with both apps'

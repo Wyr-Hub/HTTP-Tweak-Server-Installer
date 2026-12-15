@@ -1,0 +1,119 @@
+diff --git a/crates/slipstream-server/src/main.rs b/crates/slipstream-server/src/main.rs
+index 144e62c..6b15d8a 100644
+--- a/crates/slipstream-server/src/main.rs
++++ b/crates/slipstream-server/src/main.rs
+@@ -39,7 +39,7 @@ struct Args {
+     reset_seed: Option<String>,
+     #[arg(long = "domain", short = 'd', value_parser = parse_domain)]
+     domains: Vec<String>,
+-    #[arg(long = "max-connections", default_value_t = 256, value_parser = parse_max_connections)]
++    #[arg(long = "max-connections", default_value_t = 0, value_parser = parse_max_connections, help = "Maximum connections (0 = resource limited)")]
+     max_connections: u32,
+     #[arg(long = "idle-timeout-seconds", default_value_t = 60)]
+     idle_timeout_seconds: u64,
+@@ -194,9 +194,6 @@ fn parse_max_connections(input: &str) -> Result<u32, String> {
+     let value = trimmed
+         .parse::<u32>()
+         .map_err(|_| format!("Invalid max-connections value: {}", trimmed))?;
+-    if value == 0 {
+-        return Err("max-connections must be at least 1".to_string());
+-    }
+     Ok(value)
+ }
+ 
+@@ -222,3 +219,17 @@ fn parse_domains_from_options(options: &[sip003::Sip003Option]) -> Result<Vec<St
+     }
+     Ok(domains.unwrap_or_default())
+ }
++
++#[cfg(test)]
++mod capacity_tests {
++    use super::*;
++
++    #[test]
++    fn zero_removes_the_connection_quota() {
++        assert_eq!(parse_max_connections("0").unwrap(), 0);
++        let args = Args::try_parse_from(["slipstream-server"]).unwrap();
++        assert_eq!(args.max_connections, 0);
++        assert_eq!(parse_max_connections("257").unwrap(), 257);
++        assert!(parse_max_connections("-1").is_err());
++    }
++}
+diff --git a/crates/slipstream-server/src/udp_fallback/forwarding.rs b/crates/slipstream-server/src/udp_fallback/forwarding.rs
+index 1ece5c9..f9835a7 100644
+--- a/crates/slipstream-server/src/udp_fallback/forwarding.rs
++++ b/crates/slipstream-server/src/udp_fallback/forwarding.rs
+@@ -66,13 +66,12 @@ impl FallbackManager {
+             }
+         }
+ 
+-        let socket = if let Some(session) = self.sessions.get_mut(&peer) {
++        let socket = {
++            let session = self.sessions.get_mut(&peer)?;
+             if let Ok(mut last_seen) = session.last_seen.lock() {
+                 *last_seen = Instant::now();
+             }
+             session.socket.clone()
+-        } else {
+-            return None;
+         };
+ 
+         Some(socket)
+diff --git a/crates/slipstream-server/src/udp_fallback/tests.rs b/crates/slipstream-server/src/udp_fallback/tests.rs
+index 62b6b10..2d27f5b 100644
+--- a/crates/slipstream-server/src/udp_fallback/tests.rs
++++ b/crates/slipstream-server/src/udp_fallback/tests.rs
+@@ -316,6 +316,10 @@ async fn fallback_session_expires_before_forwarding() {
+         .expect("fallback receive timeout")
+         .expect("fallback receive");
+     assert_eq!(echoed, non_dns);
++    // The fallback notification precedes its echo reply. Wait for the reply
++    // task to update last_seen before forcing the session to be idle.
++    let (reply_size, _) = recv_with_timeout(&client_socket, &mut recv_buf).await;
++    assert_eq!(&recv_buf[..reply_size], non_dns);
+ 
+     if let Some(manager) = fallback_mgr.as_mut() {
+         if let Some(session) = manager.sessions.get(&peer) {
+diff --git a/vendor/picoquic/picoquic/quicctx.c b/vendor/picoquic/picoquic/quicctx.c
+index fd61c76..5feeb62 100644
+--- a/vendor/picoquic/picoquic/quicctx.c
++++ b/vendor/picoquic/picoquic/quicctx.c
+@@ -672,26 +672,30 @@ picoquic_quic_t* picoquic_create(uint32_t max_nb_connections,
+ 
+         if (ret == 0) {
+             size_t max_cnx4 = 0;
++            /* Zero removes the admission quota. Keep initial hash tables small;
++             * their collision chains grow as connections actually arrive. */
++            uint32_t table_connections = max_nb_connections;
+             if (max_nb_connections == 0) {
+-                max_nb_connections = 1;
++                max_nb_connections = UINT32_MAX;
++                table_connections = 256;
+             }
+ 
+             quic->tentative_max_number_connections = max_nb_connections;
+             quic->max_number_connections = max_nb_connections;
+-            max_cnx4 = 4 * (size_t)max_nb_connections;
++            max_cnx4 = 4 * (size_t)table_connections;
+ 
+ 
+ 
+-            if (max_cnx4 < (size_t)max_nb_connections ||
+-                (quic->table_cnx_by_id = picohash_create_ex((size_t)max_nb_connections * 4,
++            if (max_cnx4 < (size_t)table_connections ||
++                (quic->table_cnx_by_id = picohash_create_ex((size_t)table_connections * 4,
+                 picoquic_local_cnxid_hash, picoquic_local_cnxid_compare, picoquic_local_cnxid_to_item)) == NULL ||
+-                (quic->table_cnx_by_net = picohash_create_ex((size_t)max_nb_connections * 4,
++                (quic->table_cnx_by_net = picohash_create_ex((size_t)table_connections * 4,
+                     picoquic_net_id_hash, picoquic_net_id_compare, picoquic_local_netid_to_item)) == NULL ||
+-                (quic->table_cnx_by_icid = picohash_create_ex((size_t)max_nb_connections,
++                (quic->table_cnx_by_icid = picohash_create_ex((size_t)table_connections,
+                     picoquic_net_icid_hash, picoquic_net_icid_compare, picoquic_net_icid_to_item)) == NULL ||
+-                (quic->table_cnx_by_secret = picohash_create_ex((size_t)max_nb_connections * 4,
++                (quic->table_cnx_by_secret = picohash_create_ex((size_t)table_connections * 4,
+                     picoquic_net_secret_hash, picoquic_net_secret_compare, picoquic_net_secret_to_item)) == NULL ||
+-                (quic->table_issued_tickets = picohash_create_ex((size_t)max_nb_connections,
++                (quic->table_issued_tickets = picohash_create_ex((size_t)table_connections,
+                     picoquic_issued_ticket_hash, picoquic_issued_ticket_compare, picoquic_issued_ticket_key_to_item)) == NULL) {
+                 ret = -1;
+                 DBG_PRINTF("%s", "Cannot initialize hash tables\n");

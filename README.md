@@ -6,7 +6,7 @@ tunnel, a group, or every tunnel included in its downloaded bundle.
 
 ## Install
 
-Download the Linux archive and its matching SHA-256 file from [Releases](https://github.com/Wyr-Hub/HTTP-Tweak-Server-Installer/releases). Run
+Download the Linux archive and its matching SHA-256 file from Releases. Run
 these commands on the server after transferring both files.
 
 ```sh
@@ -29,8 +29,6 @@ Preview or run the same installation from a script.
 ./install.sh --host vpn.example.net --tunnels ssh,openvpn-udp --port ssh=2222 --plan
 sudo ./install.sh --host vpn.example.net --tunnels ssh,openvpn-udp --port ssh=2222
 ```
-
-![Installer preview showing selected tunnels and listening ports](docs/screenshots/installer-setup.png)
 
 Use `--tunnels all` for the full selection available in the bundle. The
 `ssh-family`, `openvpn-family`, `xray`, `slowdns`, `slipstream`, and `masterdns`
@@ -147,6 +145,10 @@ iptables rules scoped to their tunnel interfaces and address ranges. The
 installer uses `10.79.10.0/24` for OpenVPN TCP, `10.79.11.0/24` for OpenVPN
 UDP, and `10.79.12.0/24` for WireGuard.
 
+Connection admission follows available resources rather than small default
+session quotas. See [capacity and protocol constraints](CAPACITY.md) for each
+tunnel, including HCR, MasterDNS, OpenVPN address pools, and existing frontends.
+
 ### Existing nginx and Squid installations
 
 Use local shared gateway ports behind nginx while clients keep ports 80/443.
@@ -184,8 +186,6 @@ See [TUNNELS.md](TUNNELS.md) for the mapping to Android/iOS tunnel selections.
 
 Run `sudo httptweak-server` to see service status, change ports or credentials,
 add or remove tunnels, export profiles, or control services. Select **7** for maintenance.
-
-![Server management menu for status, configuration, and maintenance](docs/screenshots/management-menu.png)
 
 ```sh
 sudo httptweak-server status

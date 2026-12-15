@@ -6,7 +6,12 @@
     },
     "slipstream": {
       "repository": "https://github.com/Mygod/slipstream-rust",
-      "ref": "v0.1.1"
+      "ref": "v0.1.1",
+      "patch": "patches/slipstream-resource-limits.patch",
+      "patch_sha256": "4f2e0785ecb008e8c9291abc35a2c19340ecd07c475d3091a9bd454fe63806e1",
+      "picoquic_ref": "d4a865c54929cfeb2a61902a0340b8758ad5492e",
+      "build": "Linux amd64 musl, static OpenSSL 3.6.2",
+      "sha256": "679a525d769d6970e8eaf4eff0300401e031fe9f367c56eeb1d3f9af448916b3"
     },
     "xray": {
       "repository": "https://github.com/XTLS/Xray-core",
@@ -34,6 +39,11 @@
     "hcr-server": {
       "distribution": "project-supplied prebuilt Linux amd64 binary",
       "sha256": "68a66ed49750965680315a60ce05260cdbb77c2b86b3a80938844cb4855fa085"
+    },
+    "openssl": {
+      "repository": "https://github.com/openssl/openssl",
+      "ref": "openssl-3.6.2",
+      "distribution": "Statically linked in rebuilt Slipstream engine, via openssl-src 300.6.0+3.6.2"
     }
   }
 }
