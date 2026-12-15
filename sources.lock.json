@@ -26,6 +26,14 @@
     "masterdnsvpn": {
       "repository": "https://github.com/masterking32/MasterDnsVPN",
       "ref": "4144e544d220681a8e8fe808855ac09dcd07c31c"
+    },
+    "bhttp-server": {
+      "distribution": "project-supplied prebuilt Linux amd64 binary",
+      "sha256": "00bfd7b71bf129deaa5365cd1c861496b11da6271dcf344cf6365994fe642020"
+    },
+    "hcr-server": {
+      "distribution": "project-supplied prebuilt Linux amd64 binary",
+      "sha256": "68a66ed49750965680315a60ce05260cdbb77c2b86b3a80938844cb4855fa085"
     }
   }
 }

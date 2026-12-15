@@ -1,5 +1,64 @@
 # Validation
 
+## v0.2.7 complete app tunnel coverage and Apache (2026-12-15)
+
+The shared Android/iOS connection contract was compared with both apps'
+embedded copies and with the installer catalog. The bundle now includes
+BHTTP/HCR and every DNS backend in that contract: 56 selectable routes in all.
+All 56 were installed and started together in the disposable Debian 12 amd64
+systemd VM. Updating from v0.2.6 through its existing `update` command succeeded;
+verification and reinstall checked all eleven packaged engines.
+
+| Area | Data-plane checks passed |
+| --- | --- |
+| BHTTP v1 and v2 | Compiled probes using the Android and iOS streamtransport sources authenticated SSH and fetched HTTP through SSH forwarding. Both app implementations rejected wrong passwords in both versions. |
+| HCR plain and TLS | Both app implementations authenticated SSH and fetched HTTP in plain and verified TLS modes. Wrong passwords were rejected. iOS used its reviewed Go TLS overlay. |
+| Direct SSH and HTTP CONNECT | SSH forwarding, the fixed local SSH gateway, and the existing restricted Squid worked. |
+| Direct Xray and payload wrappers | VLESS, VMess, Trojan, Shadowsocks, SOCKS, and HTTP carried HTTP traffic directly and through each HTTP/HTTPS payload wrapper. |
+| Shared Xray | VLESS/VMess/Trojan WS, TLS, and WSS profiles carried HTTP traffic through nginx and through Apache with HAProxy TLS passthrough. |
+| Xray network options | VLESS/VMess/Trojan each passed WS, HTTPUpgrade, gRPC, and XHTTP tests with generated server/client settings. |
+| SlowDNS, Slipstream, MasterDNS | Each carrier passed authenticated SSH, OpenVPN TCP TUN traffic with forwarding/NAT, and VLESS/VMess/Trojan/Shadowsocks/SOCKS/HTTP traffic. All 24 carrier/backend routes were exercised. |
+| OpenVPN direct TCP and UDP | Authentication, TUN traffic, forwarding, and NAT passed. |
+| Hysteria 1 and 2 | Authenticated HTTP forwarding passed using the exported certificate policy. |
+| WireGuard | The exported peer established a tunnel and carried HTTP through the server and through NAT to a separate test network. |
+| Apache HTTP and HTTPS directly on 80/443 | SSH/OpenVPN WS and WSS passed; OpenVPN carried TUN traffic and NAT. Shared Xray WS/WSS passed using Apache's certificate and hostname for WSS. Existing HTTP/HTTPS sites stayed reachable. |
+| Apache with HAProxy on shared TLS 443 | SSH/OpenVPN WS/TLS/WSS, shared Xray WS/TLS/WSS, password rejection, Squid, and existing websites passed. Reinstall preserved the Apache and Squid PIDs. |
+
+Apache tests used Apache 2.4.72 and HAProxy 2.6.12. The configurations were
+drawn from [APACHE.md](APACHE.md); nginx uses [NGINX.md](NGINX.md).
+Ordinary Apache HTTP proxying supports WS/WSS, while raw VPN TLS on shared
+443 uses the documented TCP frontend. BHTTP/HCR and native UDP have dedicated
+listeners. No claim is made that every tunnel fits through an HTTP-only proxy.
+
+The regression suite passes 24 tests, including comparisons of the apps'
+contracts, every carrier/backend dependency, all-route rendering, upgrade port
+defaults, both binary manifests, and tampered/missing stream engines.
+
+The SSH engine also has a regression for a partial SSH greeting coalesced with
+the HTTP upgrade headers. The previous engine discarded `S`/`SS`/`SSH` fragments,
+which could cause an intermittent version-string overflow. The fixed engine
+preserves every byte after the final HTTP header, including split payloads.
+The focused test fails against the previous engine and passes with the fix;
+the SSH Go suite also passes.
+
+The rebuilt engine passed 36 consecutive WS/WSS authentication, forwarding,
+and wrong-password checks with a Go SSH probe, plus another 36 with Paramiko.
+An unrelated probe lifecycle issue was identified with a packet capture:
+Paramiko's TLS reader could outlive its socket and emit TLS bytes into a reused
+descriptor. The probe now shuts down the connection and joins its reader before
+opening the next socket. Both clients then completed the repeated checks.
+
+Reproducible development probes are in `tools/build_mobile_probes.py`,
+`tools/mobile_stream_probe.go`, `tools/smoke_all_tunnels.py`,
+`tools/setup_disposable_apache.py`, and `tools/smoke_apache_only.py`.
+They use disposable VM services, temporary clients, and isolated client/target
+networks. The Apache fixture scripts require the test VM hostname before
+changing frontend configuration.
+
+These are server data-plane and shared mobile-core interoperability tests.
+Physical Android/iOS app testing, carrier-network behavior, public DNS
+delegation, and Internet throughput were not measured in this VM.
+
 ## nginx coexistence (2026-12-15)
 
 The updated bundle was installed in a disposable Debian 12 amd64 systemd VM

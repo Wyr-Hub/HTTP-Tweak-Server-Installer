@@ -38,7 +38,9 @@ groups are shortcuts. The `openvpn-payload` group selects HTTP and HTTPS
 relays. The `xray-payload` group selects all six Xray protocols over both
 plain and TLS-wrapped payloads. Individual DNS routes use names such as
 `slowdns-ssh` or `slipstream-openvpn`. A DNS or WebSocket tunnel can create its
-backend on loopback automatically.
+backend on loopback automatically. The complete bundle includes 56 routes,
+including BHTTP v1/v2 and HCR plain/TLS over SSH. Every DNS carrier offers SSH,
+OpenVPN TCP, VLESS, VMess, Trojan, Shadowsocks, SOCKS, and HTTP backends.
 
 ### Default ports
 
@@ -51,6 +53,8 @@ for the tunnels you select.
 | SSH WebSocket / HTTP payload | `ssh-ws` | 80/TCP (shared) |
 | SSH HTTP CONNECT | `ssh-proxy` | 3128/TCP and 8080/TCP |
 | SSH TLS / WSS | `ssh-tls` | 443/TCP (shared) |
+| BHTTP v1 / v2 over SSH | `bhttp` | 8081/TCP |
+| HCR plain / TLS over SSH | `hcr` | 8880/TCP |
 | OpenVPN TCP | `openvpn-tcp` | 1194/TCP |
 | OpenVPN UDP | `openvpn-udp` | 1194/UDP |
 | OpenVPN over TLS | `openvpn-tls` | 443/TCP (shared) |
@@ -151,6 +155,30 @@ moves only the shared gateway. Use `--bind 127.0.0.1` to keep dedicated
 backends local too. If `ssh-proxy` is selected, `--port ssh-proxy-alt=0`
 leaves port 8080 to Squid. See [NGINX.md](NGINX.md) for installation commands,
 WebSocket routing, and TLS passthrough alongside existing HTTPS sites.
+
+For Apache HTTP/HTTPS, see [APACHE.md](APACHE.md). Apache can proxy WS/WSS;
+raw VPN TLS on shared 443 requires the documented TCP frontend. BHTTP/HCR and
+native UDP transports use dedicated reachable listeners. Installing all routes
+does not make every protocol available through an HTTP reverse proxy.
+
+### BHTTP, HCR, and app compatibility
+
+The earlier public bundle omitted BHTTP and HCR while the private installer
+kept their binaries optional. Both now ship in the complete public bundle with
+checksums and are included by `--tunnels all` and `ssh-family`.
+
+```sh
+sudo ./install.sh --host vpn.example.net --tunnels bhttp,hcr
+sudo httptweak-server configure --enable bhttp,hcr
+```
+
+BHTTP exports both versions and defaults to v2 with the apps' worker settings.
+HCR exports plain and TLS modes and defaults to `hcr_v1`; trust `server.crt`
+for TLS. Both carry SSH to a fixed loopback backend and use the shared tunnel
+username/password. They use their own binary records, so do not add ordinary
+HTTP payloads or route them through a WebSocket-only proxy.
+
+See [TUNNELS.md](TUNNELS.md) for the mapping to Android/iOS tunnel selections.
 
 ## Manage and repair
 
