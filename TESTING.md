@@ -31,7 +31,7 @@ for this change. See [CAPACITY.md](CAPACITY.md) for remaining engine bounds.
 
 ## Soar integration (2026-12-19)
 
-The installer regression suite now has 29 passing checks. Soar's pinned host
+The installer regression suite now has 30 passing checks. Soar's pinned host
 adapter and both DNS router variants pass their Go race tests. In a disposable
 Debian 12 amd64 VM, a real package installation started all eight Soar routes.
 SSH, VLESS, VMess, Trojan, Shadowsocks, SOCKS and HTTP authenticated and forwarded
