@@ -44,6 +44,11 @@
       "repository": "https://github.com/openssl/openssl",
       "ref": "openssl-3.6.2",
       "distribution": "Statically linked in rebuilt Slipstream engine, via openssl-src 300.6.0+3.6.2"
+    },
+    "soar": {
+      "repository": "https://github.com/getlantern/soar",
+      "ref": "8e947a7733796954418fbc0027d6f81ea8ec71fb",
+      "adapter": "Fixed local destination and persistent Ed25519 identity; maximum supported session/stream settings, no wire changes"
     }
   }
 }

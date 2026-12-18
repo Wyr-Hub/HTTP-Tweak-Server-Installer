@@ -1,7 +1,7 @@
 # Android/iOS tunnel coverage
 
 The installer follows the apps' shared connection contract. `--tunnels all`
-selects 56 server routes. A route can supply multiple client settings, such as
+selects 64 server routes. A route can supply multiple client settings, such as
 BHTTP versions, HCR modes, Xray networks, or shared-port profiles.
 
 | Android/iOS selection | Installer selection |
@@ -9,10 +9,10 @@ BHTTP versions, HCR modes, Xray networks, or shared-port profiles.
 | SSH Default | `ssh`; `ssh-ws`, `ssh-tls`, `ssh-proxy` for payload/TLS/proxy methods |
 | SSH BHTTP | `bhttp` (v1 and v2) |
 | SSH HCR | `hcr` (`hcr_v1` and `hcr_v1_plain`) |
-| SSH SlowDNS/Slipstream/MasterDnsVPN | `slowdns-ssh`, `slipstream-ssh`, `masterdns-ssh` |
+| SSH SlowDNS/Slipstream/MasterDnsVPN/Soar | `slowdns-ssh`, `slipstream-ssh`, `masterdns-ssh`, `soar-ssh` |
 | OpenVPN TCP | `openvpn-tcp`; `openvpn-ws`, `openvpn-wss`, `openvpn-tls` for payload/TLS methods |
 | OpenVPN UDP | `openvpn-udp` |
-| OpenVPN TCP with a DNS carrier | `slowdns-openvpn`, `slipstream-openvpn`, `masterdns-openvpn` |
+| OpenVPN TCP with a DNS carrier | `slowdns-openvpn`, `slipstream-openvpn`, `masterdns-openvpn`, `soar-openvpn` |
 | V2Ray VLESS/VMess/Trojan | `vless`, `vmess`, `trojan` |
 | V2Ray Shadowsocks/SOCKS/HTTP | `shadowsocks`, `socks`, `http` |
 | Any of those six Xray protocols with a DNS carrier | `<carrier>-<protocol>`; use `shadowsocks` for the apps' `ss` variant |

@@ -1,5 +1,59 @@
 # Validation
 
+## Resource capacity update (2026-12-19)
+
+Fresh OpenVPN installs now use separate `/16` address pools for TCP, UDP and
+alternate listeners. `--openvpn-subnet SERVICE=CIDR` accepts private `/16`
+through `/24` networks, rejects overlaps with managed networks and host routes,
+and persists the choice across reload/update. Existing settings without a
+subnet override retain the original `/24` pools. Network and NAT units use the
+same selected subnet as the OpenVPN daemon.
+
+The Soar host adapter raises 8192 sessions to the pinned engine's maximum
+supported 32,768, raises 128 streams per session to 256, and replaces the
+16,384 total-stream quota with the largest host integer. It retains the wire
+protocol, identity, fixed backend, idle cleanup and amplified-answer budget.
+
+Local validation: all 30 installer regressions passed; SSH and relay Go suites
+passed with `-race`. The Soar adapter passed `-race`, including checked echo on
+129 simultaneous streams and identity/destination policy checks. The rebuilt
+Linux amd64 Soar artifact is pinned in its separate manifest. The distributed
+archive and SHA-256 were rebuilt and checked against the source/manifests.
+
+The main `HTTP-Tweak-Server` installer received the corresponding admission
+policy, a patched Slipstream artifact, updated HCR and QUIC settings, and
+larger fresh OpenVPN pools. Its 212 Python checks completed without failures
+(one skip); 36 BHTTP checks and the affected Go race suites passed, including
+513 live BHTTP sessions/connections from one IP.
+
+No production deployment or sustained server-load measurement was performed
+for this change. See [CAPACITY.md](CAPACITY.md) for remaining engine bounds.
+
+## Soar integration (2026-12-19)
+
+The installer regression suite now has 29 passing checks. Soar's pinned host
+adapter and both DNS router variants pass their Go race tests. In a disposable
+Debian 12 amd64 VM, a real package installation started all eight Soar routes.
+SSH, VLESS, VMess, Trojan, Shadowsocks, SOCKS and HTTP authenticated and forwarded
+checked HTTP content over both TCP-only and UDP-only DNS. OpenVPN passed TUN
+forwarding and source-NAT checks to a second isolated network in both modes.
+Changing and restoring the shared DNS port, verifying all twelve installed
+engines, and reinstalling preserved the Soar identity and active routes.
+
+Reproduce the Soar data-plane check after installing `--tunnels soar`:
+
+```sh
+python3 tools/build_mobile_probes.py --output /private/path/probes
+# Transfer soar-client and the three smoke_*.py scripts to the disposable VM.
+python3 smoke_soar.py --disposable-vm --soar-client /private/path/soar-client
+```
+
+The VM needs `python3-paramiko`, OpenVPN, iproute2, iptables and curl. Pass
+`--dns-port PORT` for a non-default DNS listener. The test creates isolated
+client/egress namespaces and removes them afterward. `smoke_all_tunnels.py`
+now requires the 64-route selection and `--soar-client` for complete runs.
+Earlier release results below describe the older route sets.
+
 ## v0.2.8 resource admission (2026-12-16)
 
 The installer removes the small default admission quotas from its SSH engine,

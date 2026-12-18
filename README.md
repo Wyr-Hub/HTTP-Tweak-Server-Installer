@@ -4,6 +4,9 @@ Install and manage tunnel servers for the HTTP Tweak Android and iOS apps on a
 Debian or Ubuntu x86-64 VPS with systemd. A single installer can set up one
 tunnel, a group, or every tunnel included in its downloaded bundle.
 
+Connection admission uses available server resources. For remaining protocol
+bounds and larger OpenVPN address pools, see [CAPACITY.md](CAPACITY.md).
+
 ## Install
 
 Download the Linux archive and its matching SHA-256 file from Releases. Run
@@ -31,12 +34,12 @@ sudo ./install.sh --host vpn.example.net --tunnels ssh,openvpn-udp --port ssh=22
 ```
 
 Use `--tunnels all` for the full selection available in the bundle. The
-`ssh-family`, `openvpn-family`, `xray`, `slowdns`, `slipstream`, and `masterdns`
+`ssh-family`, `openvpn-family`, `xray`, `slowdns`, `slipstream`, `masterdns`, and `soar`
 groups are shortcuts. The `openvpn-payload` group selects HTTP and HTTPS
 relays. The `xray-payload` group selects all six Xray protocols over both
 plain and TLS-wrapped payloads. Individual DNS routes use names such as
 `slowdns-ssh` or `slipstream-openvpn`. A DNS or WebSocket tunnel can create its
-backend on loopback automatically. The complete bundle includes 56 routes,
+backend on loopback automatically. The complete bundle includes 64 routes,
 including BHTTP v1/v2 and HCR plain/TLS over SSH. Every DNS carrier offers SSH,
 OpenVPN TCP, VLESS, VMess, Trojan, Shadowsocks, SOCKS, and HTTP backends.
 
@@ -67,7 +70,7 @@ for the tunnels you select.
 | Xray SOCKS5 | `socks` | 1080/TCP |
 | Xray HTTP proxy | `http` | 8118/TCP |
 | WireGuard | `wireguard` | 51820/UDP |
-| SlowDNS, Slipstream, and MasterDNS | `slowdns`, `slipstream`, `masterdns` | 53/UDP (shared) |
+| SlowDNS, Slipstream, MasterDNS, Soar | `slowdns`, `slipstream`, `masterdns`, `soar` | 53/UDP and 53/TCP (shared) |
 
 Xray payload routes use these TCP ports.
 
@@ -283,3 +286,6 @@ integration are manual.
 The archive includes the installer, engine checksums, and notices. The server
 generates private profiles and identities at installation time. For component
 sources and distribution terms, see [SOURCES.md](SOURCES.md). See [TESTING.md](TESTING.md) for verification results.
+
+See [SOAR.md](SOAR.md) for Soar keys, delegated zones, fixed destinations,
+client settings and upgrade behavior.
