@@ -13,6 +13,7 @@ Download both files from the [latest release](https://github.com/Wyr-Hub/HTTP-Tw
 Transfer them to the VPS, then run:
 
 ```sh
+set -eu
 sha256sum -c httptweak-server-linux-amd64.tar.gz.sha256
 tar -xzf httptweak-server-linux-amd64.tar.gz
 cd httptweak-server-linux-amd64
@@ -30,6 +31,19 @@ For a scripted installation or a preview:
 ./install.sh --list
 ./install.sh --host vpn.example.net --tunnels all --plan
 sudo ./install.sh --host vpn.example.net --tunnels ssh,openvpn-udp,vless
+```
+
+### Install from Git
+
+The repository includes the installer, management scripts, all 13 prebuilt
+engines, and their checksum manifests. No engine compilation is required.
+Install Git first if it is missing, then run:
+
+```sh
+set -eu
+git clone --branch main --single-branch https://github.com/Wyr-Hub/HTTP-Tweak-Server-Installer.git
+cd HTTP-Tweak-Server-Installer
+sudo ./install.sh
 ```
 
 ## Available tunnels
@@ -107,14 +121,50 @@ sudo httptweak-server restart openvpn-wss
 sudo httptweak-server verify
 sudo httptweak-server repair
 sudo httptweak-server reinstall
-sudo httptweak-server update /path/to/extracted-new-bundle
 ```
 
-To update, download and verify the new release, extract it, and pass that
-extracted directory to `update`. Saved settings, credentials, and keys are
-preserved. `repair` restores damaged binaries from the verified local cache;
+Saved settings, credentials, keys, and selected tunnels are preserved during
+updates. `repair` restores damaged binaries from the verified local cache;
 `reinstall` also recreates service configuration. Changes may briefly interrupt
 connections. Stopping the shared SSH process affects its SSH-backed routes.
+
+### Online update from Releases
+
+On the VPS, use `curl` to download the latest release and its checksum, verify
+them, then update from the extracted directory:
+
+```sh
+set -eu
+workdir=$(mktemp -d)
+cd "$workdir"
+release=https://github.com/Wyr-Hub/HTTP-Tweak-Server-Installer/releases/latest/download
+curl -fL --retry 3 -O "$release/httptweak-server-linux-amd64.tar.gz"
+curl -fL --retry 3 -O "$release/httptweak-server-linux-amd64.tar.gz.sha256"
+sha256sum -c httptweak-server-linux-amd64.tar.gz.sha256
+tar -xzf httptweak-server-linux-amd64.tar.gz
+sudo httptweak-server update "$PWD/httptweak-server-linux-amd64"
+```
+
+The same download and verification steps can be used for a fresh installation;
+run `sudo ./httptweak-server-linux-amd64/install.sh` as the final step instead.
+For an offline update, transfer both release files to the VPS, verify and extract
+them, then run `sudo httptweak-server update /path/to/extracted-new-bundle`.
+Menu option **7**, then **update**, accepts the same extracted directory.
+
+### Update from Git
+
+Pull the current installer and engines, then apply them to the installed server:
+
+```sh
+set -eu
+cd /path/to/HTTP-Tweak-Server-Installer
+git pull --ff-only
+sudo httptweak-server update "$PWD"
+```
+
+`git pull` updates the checkout; the management command applies those files to
+the running installation. If an older checkout cannot fast-forward after the
+repository history cleanup, make a fresh clone and run `update` from that folder.
 
 Admission follows available server resources and protocol/address-pool bounds.
 Clients retain their TCP_NODELAY preferences. The Linux DNS router handles
@@ -136,7 +186,7 @@ account. VLESS/VMess use a separate UUID; WireGuard uses its own keys.
 
 ## Bundle contents and licenses
 
-The release includes the installer and management scripts, all 13 bundled
+Both the Git checkout and release include the installer and management scripts, all 13 bundled
 engines, per-engine checksum manifests, component versions in `sources.lock.json`,
 licenses in `licenses/`, and applicable source patches in `patches/`. Private
 profiles, passwords, and server identities are generated on the VPS.

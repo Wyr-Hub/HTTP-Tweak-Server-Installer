@@ -1,0 +1,979 @@
+--- a/dnstt-server/main.go
++++ b/dnstt-server/main.go
+@@ -57,6 +57,7 @@
+ 	"github.com/xtaci/smux"
+ 	"www.bamsoftware.com/git/dnstt.git/dns"
+ 	"www.bamsoftware.com/git/dnstt.git/noise"
++	"www.bamsoftware.com/git/dnstt.git/shorttxt"
+ 	"www.bamsoftware.com/git/dnstt.git/turbotunnel"
+ )
+ 
+@@ -299,8 +300,15 @@
+ 			0, // default resend
+ 			1, // nc=1 => congestion window off
+ 		)
+-		conn.SetWindowSize(turbotunnel.QueueSize/2, turbotunnel.QueueSize/2)
+-		if rc := conn.SetMtu(mtu); !rc {
++		conn.SetWindowSize(512, 512)
++		sessionMTU := mtu
++		if limit, ok := clientResponseLimits.Load(conn.RemoteAddr()); ok {
++			candidate := computeMaxEncodedPayload(limit.(int)) - 2
++			if candidate < sessionMTU {
++				sessionMTU = candidate
++			}
++		}
++		if rc := conn.SetMtu(sessionMTU); !rc {
+ 			panic(rc)
+ 		}
+ 		go func() {
+@@ -448,8 +456,7 @@
+ 		return resp, nil
+ 	}
+ 
+-	if question.Type != dns.RRTypeTXT {
+-		// We only support QTYPE == TXT.
++	if !supportedQuestion(question.Type) || serverMode == "SHORT_TXT" {
+ 		resp.Flags |= dns.RcodeNameError
+ 		// No log message here; it's common for recursive resolvers to
+ 		// send NS or A queries when the client only asked for a TXT. I
+@@ -476,7 +483,7 @@
+ 	// problem with processing the OPT record itself, such as an option
+ 	// value that is badly formatted or that includes out-of-range values, a
+ 	// FORMERR MUST be returned."
+-	if payloadSize < maxUDPPayload {
++	if payloadSize < 512 {
+ 		resp.Flags |= dns.RcodeFormatError
+ 		log.Printf("FORMERR: requester payload size %d is too small (minimum %d)", payloadSize, maxUDPPayload)
+ 		return resp, nil
+@@ -494,6 +501,7 @@
+ 	Resp     *dns.Message
+ 	Addr     net.Addr
+ 	ClientID turbotunnel.ClientID
++	Limit    int
+ }
+ 
+ // recvLoop repeatedly calls dnsConn.ReadFrom, extracts the packets contained in
+@@ -501,6 +509,7 @@
+ // a query calls for a response, constructs a partial response and passes it to
+ // sendLoop over ch.
+ func recvLoop(domain dns.Name, dnsConn net.PacketConn, ttConn *turbotunnel.QueuePacketConn, ch chan<- *record) error {
++	var shortPackets shorttxt.Assembler
+ 	for {
+ 		var buf [4096]byte
+ 		n, addr, err := dnsConn.ReadFrom(buf[:])
+@@ -515,12 +524,36 @@
+ 			continue
+ 		}
+ 
++		if response := diagnosticResponse(&query, domain); response != nil {
++			wire, e := response.WireFormat()
++			if e == nil {
++				dnsConn.WriteTo(wire, addr)
++			}
++			continue
++		}
++		if shorttxt.Matches(&query, domain) {
++			if query.Flags&0x8000 != 0 {
++				continue
++			}
++			rec, packet := shortTXTRecord(&query, domain, addr, &shortPackets)
++			if packet != nil {
++				rememberResponseLimit(rec.ClientID, rec.Limit)
++				ttConn.QueueIncoming(packet, rec.ClientID)
++			}
++			select {
++			case ch <- rec:
++			default:
++			}
++			continue
++		}
+ 		resp, payload := responseFor(&query, domain)
+ 		// Extract the ClientID from the payload.
+ 		var clientID turbotunnel.ClientID
+ 		n = copy(clientID[:], payload)
+ 		payload = payload[n:]
++		responseLimit := requestedLimit(&query)
+ 		if n == len(clientID) {
++			responseLimit = payloadResponseLimit(payload, responseLimit)
+ 			// Discard padding and pull out the packets contained in
+ 			// the payload.
+ 			r := bytes.NewReader(payload)
+@@ -529,6 +562,7 @@
+ 				if err != nil {
+ 					break
+ 				}
++				rememberResponseLimit(clientID, responseLimit-headerLength(query.Question[0].Type))
+ 				// Feed the incoming packet to KCP.
+ 				ttConn.QueueIncoming(p, clientID)
+ 			}
+@@ -542,7 +576,7 @@
+ 		// If a response is called for, pass it to sendLoop via the channel.
+ 		if resp != nil {
+ 			select {
+-			case ch <- &record{resp, addr, clientID}:
++			case ch <- &record{Resp: resp, Addr: addr, ClientID: clientID, Limit: responseLimit}:
+ 			default:
+ 			}
+ 		}
+@@ -585,6 +619,11 @@
+ 
+ 			var payload bytes.Buffer
+ 			limit := maxEncodedPayload
++			if rec.Limit >= 512 {
++				if budget := rec.Limit - headerLength(rec.Resp.Question[0].Type); budget < maxUDPPayload {
++					limit = computeMaxEncodedPayload(budget)
++				}
++			}
+ 			// We loop and bundle as many packets from OutgoingQueue
+ 			// into the response as will fit. Any packet that would
+ 			// overflow the capacity of the DNS response, we stash
+@@ -654,7 +693,7 @@
+ 				<-timer.C
+ 			}
+ 
+-			rec.Resp.Answer[0].Data = dns.EncodeRDataTXT(payload.Bytes())
++			rec.Resp.Answer[0].Data = responseData(rec.Resp.Answer[0].Type, payload.Bytes())
+ 		}
+ 
+ 		buf, err := rec.Resp.WireFormat()
+@@ -664,9 +703,13 @@
+ 		}
+ 		// Truncate if necessary.
+ 		// https://tools.ietf.org/html/rfc1035#section-4.1.1
+-		if len(buf) > maxUDPPayload {
++		responseLimit := maxUDPPayload
++		if rec.Limit >= 512 && rec.Limit < responseLimit {
++			responseLimit = rec.Limit
++		}
++		if len(buf) > responseLimit {
+ 			log.Printf("truncating response of %d bytes to max of %d", len(buf), maxUDPPayload)
+-			buf = buf[:maxUDPPayload]
++			buf = buf[:responseLimit]
+ 			buf[2] |= 0x02 // TC = 1
+ 		}
+ 
+@@ -741,7 +784,8 @@
+ 			},
+ 		},
+ 	}
+-	resp, _ := responseFor(query, dns.Name([][]byte{}))
++	// Size a successful answer independently of the listener's record filter.
++	resp := &dns.Message{Flags: 0x8400, Question: query.Question, Additional: query.Additional}
+ 	// As in sendLoop.
+ 	resp.Answer = []dns.RR{
+ 		{
+@@ -868,12 +912,21 @@
+ 		flag.PrintDefaults()
+ 	}
+ 	flag.BoolVar(&genKey, "gen-key", false, "generate a server keypair; print to stdout or save to files")
++	flag.StringVar(&serverMode, "record-type", "auto", "SlowDNS record filter: auto, DNSTT, TXT, SHORT_TXT, NULL, DNSKEY, HTTPS, SVCB, TYPE65280, OPENPGPKEY, SINK, NIMLOC")
++	flag.BoolVar(&diagnostics, "diagnostics", false, "enable bounded dummy DNS path probes")
+ 	flag.IntVar(&maxUDPPayload, "mtu", maxUDPPayload, "maximum size of DNS responses")
+ 	flag.StringVar(&privkeyString, "privkey", "", fmt.Sprintf("server private key (%d hex digits)", noise.KeyLen*2))
+ 	flag.StringVar(&privkeyFilename, "privkey-file", "", "read server private key from file (with -gen-key, write to file)")
+ 	flag.StringVar(&pubkeyFilename, "pubkey-file", "", "with -gen-key, write server public key to file")
+ 	flag.StringVar(&udpAddr, "udp", "", "UDP address to listen on (required)")
+ 	flag.Parse()
++	if maxUDPPayload < 512 || maxUDPPayload > 65507 {
++		log.Fatal("DNS response MTU must be between 512 and 65507")
++	}
++	serverMode = canonicalMode(serverMode)
++	if serverMode != "auto" && slowRecords[serverMode] == 0 {
++		log.Fatalf("unknown SlowDNS type %q", serverMode)
++	}
+ 
+ 	log.SetFlags(log.LstdFlags | log.LUTC)
+ 
+--- /dev/null
++++ b/dnstt-server/records.go
+@@ -0,0 +1,96 @@
++package main
++
++import (
++	"bytes"
++	"encoding/binary"
++	"strings"
++	"www.bamsoftware.com/git/dnstt.git/dns"
++)
++
++// DNS record carriers share the authenticated DNSTT session. The private-use
++// type is experimental; the other values name their registered DNS records.
++var slowRecords = map[string]uint16{
++	"DNSTT": dns.RRTypeTXT, "TXT": dns.RRTypeTXT, "NULL": 10, "SHORT_TXT": dns.RRTypeTXT,
++	"DNSKEY": 48, "HTTPS": 65, "SVCB": 64,
++	"TYPE65280": 65280, "OPENPGPKEY": 61, "SINK": 40, "NIMLOC": 32,
++}
++
++func canonicalMode(value string) string {
++	value = strings.ToUpper(strings.TrimSpace(value))
++	if value == "" || value == "AUTOMATIC" || value == "AUTO" {
++		return "auto"
++	}
++	return value
++}
++
++const dnskeyHeader = "\x00\x00\x03\xfd\x06dnskey\x07eprodev\x03org\x00"
++const serviceParameter = 65280
++
++// SINK transport framing observed in the supplied reference DNS decoder.
++const sinkHeader = "A\x03Content-Type: application/octet-stream\r\n\r\n"
++
++func encodeAnswer(t uint16, data []byte) []byte {
++	switch t {
++	case dns.RRTypeTXT:
++		return dns.EncodeRDataTXT(data)
++	case 48:
++		return append([]byte(dnskeyHeader), data...)
++	case 40:
++		return append([]byte(sinkHeader), data...)
++	case 64, 65:
++		out := make([]byte, len(data)+8)
++		out[1] = 1 // SvcPriority = 1, TargetName = root
++		binary.BigEndian.PutUint16(out[3:5], serviceParameter)
++		binary.BigEndian.PutUint16(out[5:7], uint16(len(data)+1))
++		out[7] = 1 // envelope version
++		copy(out[8:], data)
++		return out
++	default:
++		return data
++	}
++}
++func decodeAnswer(t uint16, data []byte) ([]byte, bool) {
++	switch t {
++	case dns.RRTypeTXT:
++		payload, err := dns.DecodeRDataTXT(data)
++		return payload, err == nil
++	case 10, 32, 61, 65280:
++		return data, true
++	case 40:
++		return bytes.CutPrefix(data, []byte(sinkHeader))
++	case 48:
++		return bytes.CutPrefix(data, []byte(dnskeyHeader))
++	case 64, 65:
++		if len(data) < 8 || !bytes.Equal(data[:3], []byte{0, 1, 0}) || binary.BigEndian.Uint16(data[3:5]) != serviceParameter || int(binary.BigEndian.Uint16(data[5:7])) != len(data)-7 || data[7] != 1 {
++			return nil, false
++		}
++		return data[8:], true
++	}
++	return nil, false
++}
++
++var serverMode string
++
++func supportedQuestion(t uint16) bool {
++	if serverMode != "auto" && serverMode != "" {
++		return slowRecords[serverMode] == t
++	}
++	for _, rr := range slowRecords {
++		if t == rr {
++			return true
++		}
++	}
++	return false
++}
++func headerLength(t uint16) int {
++	switch t {
++	case 48:
++		return len(dnskeyHeader)
++	case 40:
++		return len(sinkHeader)
++	case 64, 65:
++		return 8
++	}
++	return 0
++}
++func responseData(t uint16, data []byte) []byte { return encodeAnswer(t, data) }
+--- /dev/null
++++ b/dnstt-server/tuning.go
+@@ -0,0 +1,90 @@
++package main
++
++import (
++	"bytes"
++	"encoding/binary"
++	"strconv"
++	"sync"
++	"time"
++	"www.bamsoftware.com/git/dnstt.git/dns"
++	"www.bamsoftware.com/git/dnstt.git/turbotunnel"
++)
++
++var diagnostics bool
++var clientResponseLimits sync.Map
++
++func requestedLimit(query *dns.Message) int {
++	limit := 512
++	for _, rr := range query.Additional {
++		if rr.Type == dns.RRTypeOPT {
++			limit = int(rr.Class)
++			break
++		}
++	}
++	if limit < 512 {
++		limit = 512
++	}
++	if limit > maxUDPPayload {
++		limit = maxUDPPayload
++	}
++	return limit
++}
++
++// The client also carries its limit in ordinary DNSTT padding because a
++// recursive resolver can replace the OPT advertisement. This may only lower
++// the response limit; server identity is still checked by the Noise session.
++func payloadResponseLimit(payload []byte, fallback int) int {
++	if len(payload) < 10 || payload[0] < 233 {
++		return fallback
++	}
++	paddingSize := int(payload[0]) - 224
++	if len(payload) < paddingSize+1 || !bytes.Equal(payload[1:5], []byte("HTL\x01")) {
++		return fallback
++	}
++	limit := int(binary.BigEndian.Uint16(payload[5:7]))
++	if limit >= 512 && limit <= 65507 && limit < fallback {
++		return limit
++	}
++	return fallback
++}
++
++func rememberResponseLimit(id turbotunnel.ClientID, limit int) {
++	if _, loaded := clientResponseLimits.LoadOrStore(id, limit); !loaded {
++		time.AfterFunc(3*time.Minute, func() { clientResponseLimits.Delete(id) })
++	}
++}
++
++// Opt-in dummy probes contain no user traffic and are bounded by the server
++// response ceiling. They are diagnostics, not proof of server identity.
++func diagnosticResponse(query *dns.Message, domain dns.Name) *dns.Message {
++	if !diagnostics || serverMode == "SHORT_TXT" || query.Flags&0x8000 != 0 || query.Opcode() != 0 || len(query.Question) != 1 || !supportedQuestion(query.Question[0].Type) {
++		return nil
++	}
++	prefix, ok := query.Question[0].Name.TrimSuffix(domain)
++	if !ok || len(prefix) < 3 || !bytes.EqualFold(prefix[0], []byte("wyrprobe")) || len(prefix[1]) != 32 {
++		return nil
++	}
++	target, e := strconv.Atoi(string(prefix[2]))
++	if e != nil || target < 512 || target > 4096 {
++		return nil
++	}
++	if target > requestedLimit(query) {
++		target = requestedLimit(query)
++	}
++	r := &dns.Message{ID: query.ID, Flags: 0x8400 | (query.Flags & 0x0100), Question: query.Question, Answer: []dns.RR{{Name: query.Question[0].Name, Type: query.Question[0].Type, Class: dns.ClassIN, TTL: 0}}}
++	// Account for TXT length octets and exact name compression performed by
++	// the DNS encoder. At most a single byte is lost at a TXT boundary.
++	lo, hi := 0, target
++	for lo < hi {
++		mid := (lo + hi + 1) / 2
++		r.Answer[0].Data = responseData(query.Question[0].Type, make([]byte, mid))
++		wire, e := r.WireFormat()
++		if e == nil && len(wire) <= target {
++			lo = mid
++		} else {
++			hi = mid - 1
++		}
++	}
++	r.Answer[0].Data = responseData(query.Question[0].Type, make([]byte, lo))
++	return r
++}
+--- /dev/null
++++ b/dnstt-server/records_test.go
+@@ -0,0 +1,61 @@
++package main
++
++import (
++	"bytes"
++	"encoding/hex"
++	"testing"
++)
++
++// Fixed downstream vectors for the additional record formats. These
++// assert the wire representation independently of encode/decode round trips.
++func TestAdditionalRecordWireVectors(t *testing.T) {
++	payload := []byte{0, 5, 'h', 'e', 'l', 'l', 'o'}
++	for _, tc := range []struct {
++		mode string
++		rr   uint16
++		wire string
++	}{
++		{"TYPE65280", 65280, "000568656c6c6f"},
++		{"OPENPGPKEY", 61, "000568656c6c6f"},
++		{"SINK", 40, "4103436f6e74656e742d547970653a206170706c69636174696f6e2f6f637465742d73747265616d0d0a0d0a000568656c6c6f"},
++		{"NIMLOC", 32, "000568656c6c6f"},
++		{"DNSKEY", 48, "000003fd06646e736b6579076570726f646576036f726700000568656c6c6f"},
++		{"HTTPS", 65, "000100ff00000801000568656c6c6f"},
++		{"SVCB", 64, "000100ff00000801000568656c6c6f"},
++	} {
++		t.Run(tc.mode, func(t *testing.T) {
++			if slowRecords[tc.mode] != tc.rr {
++				t.Fatal("wrong DNS record type")
++			}
++			wire, err := hex.DecodeString(tc.wire)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if got := encodeAnswer(tc.rr, payload); !bytes.Equal(got, wire) {
++				t.Fatalf("wire changed: %x", got)
++			}
++			got, ok := decodeAnswer(tc.rr, wire)
++			if !ok || !bytes.Equal(got, payload) {
++				t.Fatalf("payload changed: %x %v", got, ok)
++			}
++		})
++	}
++}
++
++func TestSINKRejectsMalformedFraming(t *testing.T) {
++	for n := 0; n < len(sinkHeader); n++ {
++		if _, ok := decodeAnswer(40, []byte(sinkHeader[:n])); ok {
++			t.Fatalf("accepted truncated header of length %d", n)
++		}
++	}
++	for n := range []byte(sinkHeader) {
++		wire := append([]byte(sinkHeader), 1, 2, 3)
++		wire[n] ^= 1
++		if _, ok := decodeAnswer(40, wire); ok {
++			t.Fatalf("accepted modified header byte %d", n)
++		}
++	}
++	if _, ok := decodeAnswer(65281, []byte("payload")); ok {
++		t.Fatal("accepted an unrecognized record type")
++	}
++}
+--- /dev/null
++++ b/dnstt-server/tuning_test.go
+@@ -0,0 +1,73 @@
++package main
++
++import (
++	"bytes"
++	"encoding/binary"
++	"encoding/hex"
++	"testing"
++	"www.bamsoftware.com/git/dnstt.git/dns"
++)
++
++func TestPaddedLimitSurvivesRecursiveOPTRewriting(t *testing.T) {
++	for _, limit := range []int{512, 768, 1024, 1232, 4096} {
++		padding := append([]byte{233}, []byte("HTL\x01\x00\x00abc")...)
++		binary.BigEndian.PutUint16(padding[5:7], uint16(limit))
++		payload := append(padding, []byte{3, 'k', 'c', 'p'}...)
++		want := limit
++		if want > 1232 {
++			want = 1232
++		}
++		if got := payloadResponseLimit(payload, 1232); got != want {
++			t.Fatalf("limit %d became %d", limit, got)
++		}
++		// The original DNSTT decoder skips the whole extension as padding.
++		packet, err := nextPacket(bytes.NewReader(payload))
++		if err != nil || !bytes.Equal(packet, []byte("kcp")) {
++			t.Fatalf("packet changed: %x %v", packet, err)
++		}
++		if got := payloadResponseLimit(payload, 512); got != 512 {
++			t.Fatal("client raised resolver ceiling")
++		}
++	}
++}
++
++func TestInvalidOrLegacyPaddingKeepsOPTLimit(t *testing.T) {
++	for _, payload := range [][]byte{nil, {233}, []byte("\xe3abc\x03kcp"), []byte("\xe9HTL\x01\x01\xffabc"),
++		[]byte("\xe9HTL\x01\x10\x01abc"), []byte("\xe9HTL\x02\x02\x00abc"), []byte("\xffHTL\x01\x02\x00abc")} {
++		if got := payloadResponseLimit(payload, 1232); got != 1232 {
++			t.Fatalf("malformed padding changed limit: %x", payload)
++		}
++	}
++}
++
++func TestDiagnosticResponseBoundedAndOptIn(t *testing.T) {
++	domain, _ := dns.ParseName("dns.example.test")
++	name, _ := dns.ParseName("wyrprobe." + hex.EncodeToString(make([]byte, 16)) + ".1232.dns.example.test")
++	q := &dns.Message{ID: 42, Question: []dns.Question{{Name: name, Type: dns.RRTypeTXT, Class: dns.ClassIN}}, Additional: []dns.RR{{Type: dns.RRTypeOPT, Class: 512}}}
++	diagnostics = false
++	if diagnosticResponse(q, domain) != nil {
++		t.Fatal("diagnostics enabled by default")
++	}
++	diagnostics = true
++	defer func() { diagnostics = false }()
++	r := diagnosticResponse(q, domain)
++	if r == nil {
++		t.Fatal("no diagnostic response")
++	}
++	wire, e := r.WireFormat()
++	if e != nil || len(wire) > 512 || len(wire) < 510 {
++		t.Fatal(len(wire), e)
++	}
++	q.Flags = 0x8000
++	if diagnosticResponse(q, domain) != nil {
++		t.Fatal("answered a response")
++	}
++}
++
++func TestSmallEDNSHasUsableMTU(t *testing.T) {
++	for _, limit := range []int{512, 768, 1024, 1232} {
++		if n := computeMaxEncodedPayload(limit) - 2; n < 80 {
++			t.Fatalf("limit %d MTU %d", limit, n)
++		}
++	}
++}
+--- /dev/null
++++ b/dnstt-server/shorttxt.go
+@@ -0,0 +1,30 @@
++package main
++
++import (
++	"net"
++	"time"
++
++	"www.bamsoftware.com/git/dnstt.git/dns"
++	"www.bamsoftware.com/git/dnstt.git/shorttxt"
++	"www.bamsoftware.com/git/dnstt.git/turbotunnel"
++)
++
++func shortTXTRecord(query *dns.Message, domain dns.Name, addr net.Addr, assembler *shorttxt.Assembler) (*record, []byte) {
++	resp := &dns.Message{ID: query.ID, Flags: 0x8400 | (query.Flags & 0x0100), Question: query.Question}
++	rec := &record{Resp: resp, Addr: addr, Limit: 512}
++	f, err := shorttxt.Parse(query, domain)
++	if err != nil || !supportedQuestion(dns.RRTypeTXT) {
++		resp.Flags |= dns.RcodeNameError
++		return rec, nil
++	}
++	rec.ClientID = turbotunnel.ClientID(f.Client)
++	// Data queries retain the ordinary 512-byte DNS response ceiling. Polls
++	// advertise a bounded profile inside the name, surviving OPT rewriting.
++	if limit := f.ResponseLimit(); limit != 0 {
++		rec.Limit = min(limit, requestedLimit(query))
++	}
++	if len(query.Additional) == 1 {
++		resp.Additional = []dns.RR{{Type: dns.RRTypeOPT, Class: uint16(rec.Limit)}}
++	}
++	return rec, assembler.Add(f, time.Now())
++}
+--- /dev/null
++++ b/shorttxt/query.go
+@@ -0,0 +1,275 @@
++// Package shorttxt carries complete tunnel packets in fragmented TXT queries.
++// The DNS envelope is independent of tunnel authentication and encryption.
++package shorttxt
++
++import (
++	"bytes"
++	"encoding/base32"
++	"encoding/binary"
++	"errors"
++	"strings"
++	"time"
++
++	"www.bamsoftware.com/git/dnstt.git/dns"
++)
++
++const (
++	PacketSize   = 95
++	headerSize   = 13
++	maxFragments = 12
++	maxPending   = 4096
++	lifetime     = 10 * time.Second
++)
++
++var encoding = base32.StdEncoding.WithPadding(base32.NoPadding)
++var ErrQuery = errors.New("invalid Short TXT query or DNS name limit")
++
++type Fragment struct {
++	Client        [8]byte
++	Packet, Nonce uint16
++	Count, Index  byte
++	Data          []byte
++}
++
++func nameSize(name dns.Name) int {
++	n := 1
++	for _, label := range name {
++		n += 1 + len(label)
++	}
++	return n
++}
++
++// Parameters prefers the reference's single-label, 60-byte QNAME format.
++// Longer domains use its extended multi-label format within the saved ceiling.
++func Parameters(domain dns.Name, ceiling int) (capacity int, extended bool, err error) {
++	if ceiling == 0 {
++		ceiling = 255
++	}
++	if ceiling < 1 || ceiling > 255 {
++		return 0, false, ErrQuery
++	}
++	for _, label := range domain {
++		if len(label) == 0 || len(label) > 63 {
++			return 0, false, ErrQuery
++		}
++	}
++	if len(domain) == 0 {
++		return 0, false, ErrQuery
++	}
++	shortLimit := min(ceiling, 60)
++	capacity = (shortLimit-nameSize(domain)-2)*5/8 - headerSize
++	capacity = min(capacity, 22)
++	if capacity >= 8 {
++		return capacity, false, nil
++	}
++	// Include the marker in the label-splitting calculation.
++	for capacity = PacketSize; capacity >= 8; capacity-- {
++		chars := 1 + encoding.EncodedLen(headerSize+capacity)
++		if nameSize(domain)+chars+(chars+62)/63 <= ceiling {
++			return capacity, true, nil
++		}
++	}
++	return 0, false, ErrQuery
++}
++
++func Profile(limit int) byte {
++	switch {
++	case limit >= 1232:
++		return 3
++	case limit >= 1024:
++		return 2
++	case limit >= 768:
++		return 1
++	default:
++		return 0
++	}
++}
++
++func (f Fragment) ResponseLimit() int {
++	if f.Count != 0 || f.Index > 3 {
++		return 0
++	}
++	return [...]int{512, 768, 1024, 1232}[f.Index]
++}
++
++func valid(f Fragment, capacity int) bool {
++	if f.Count == 0 {
++		return len(f.Data) == 0 && f.Index <= 3
++	}
++	if f.Count > maxFragments || f.Index >= f.Count || len(f.Data) == 0 || len(f.Data) > capacity {
++		return false
++	}
++	remaining := PacketSize - (int(f.Count)-1)*capacity
++	if remaining <= 0 {
++		return false
++	}
++	if f.Index+1 < f.Count {
++		return len(f.Data) == capacity
++	}
++	return len(f.Data) <= remaining
++}
++
++func Query(domain dns.Name, f Fragment, ceiling, edns int, id uint16) (*dns.Message, error) {
++	capacity, extended, err := Parameters(domain, ceiling)
++	if err != nil || !valid(f, capacity) {
++		return nil, ErrQuery
++	}
++	header := make([]byte, headerSize+len(f.Data))
++	copy(header, f.Client[:])
++	binary.BigEndian.PutUint16(header[8:10], f.Packet)
++	binary.BigEndian.PutUint16(header[10:12], f.Nonce)
++	header[12] = f.Count<<4 | f.Index
++	copy(header[13:], f.Data)
++	marker := "1"
++	if extended {
++		marker = "8"
++	}
++	text := []byte(marker + strings.ToLower(encoding.EncodeToString(header)))
++	var name dns.Name
++	for len(text) > 0 {
++		n := min(len(text), 63)
++		name = append(name, append([]byte(nil), text[:n]...))
++		text = text[n:]
++	}
++	name = append(name, domain...)
++	q := &dns.Message{ID: id, Flags: 0x0100, Question: []dns.Question{{Name: name, Type: dns.RRTypeTXT, Class: dns.ClassIN}}}
++	if extended || f.Count == 0 {
++		if edns == 0 {
++			edns = 512
++		}
++		q.Additional = []dns.RR{{Type: dns.RRTypeOPT, Class: uint16(edns)}}
++	}
++	return q, nil
++}
++
++// Matches recognizes only the two observed Short TXT name envelopes. Neither
++// marker belongs to base32, so ordinary DNSTT queries remain unambiguous.
++func Matches(q *dns.Message, domain dns.Name) bool {
++	if len(q.Question) != 1 || q.Question[0].Type != dns.RRTypeTXT {
++		return false
++	}
++	prefix, ok := q.Question[0].Name.TrimSuffix(domain)
++	return ok && len(prefix) > 0 && len(prefix[0]) > 0 && (prefix[0][0] == '1' || prefix[0][0] == '8')
++}
++
++func Parse(q *dns.Message, domain dns.Name) (Fragment, error) {
++	var f Fragment
++	if !Matches(q, domain) || q.Flags & ^uint16(0x0130) != 0 || q.Question[0].Class != dns.ClassIN || len(q.Answer) != 0 || len(q.Authority) != 0 || len(q.Additional) > 1 {
++		return f, ErrQuery
++	}
++	if len(q.Additional) == 1 {
++		a := q.Additional[0]
++		if a.Type != dns.RRTypeOPT || len(a.Name) != 0 || a.TTL>>16 != 0 || len(a.Data) != 0 {
++			return f, ErrQuery
++		}
++	}
++	prefix, _ := q.Question[0].Name.TrimSuffix(domain)
++	extended := prefix[0][0] == '8'
++	if !extended && (len(prefix) != 1 || nameSize(q.Question[0].Name) > 60) {
++		return f, ErrQuery
++	}
++	text := bytes.Join(prefix, nil)[1:]
++	raw, err := encoding.DecodeString(strings.ToUpper(string(text)))
++	if err != nil || len(raw) < headerSize || !strings.EqualFold(encoding.EncodeToString(raw), string(text)) {
++		return f, ErrQuery
++	}
++	copy(f.Client[:], raw[:8])
++	f.Packet = binary.BigEndian.Uint16(raw[8:10])
++	f.Nonce = binary.BigEndian.Uint16(raw[10:12])
++	f.Count = raw[12] >> 4
++	f.Index = raw[12] & 15
++	f.Data = raw[13:]
++	capacity, _, err := Parameters(domain, 0)
++	if extended {
++		capacity = 0
++		for n := PacketSize; n >= 8; n-- {
++			chars := 1 + encoding.EncodedLen(headerSize+n)
++			if nameSize(domain)+chars+(chars+62)/63 <= 255 {
++				capacity = n
++				break
++			}
++		}
++	}
++	validIncoming := f.Count == 0 && len(f.Data) == 0 && f.Index <= 3
++	if f.Count > 0 && f.Count <= maxFragments && f.Index < f.Count && len(f.Data) > 0 && len(f.Data) <= capacity {
++		validIncoming = f.Index+1 == f.Count || len(f.Data) >= 8
++	}
++	if err != nil || capacity < 8 || !validIncoming {
++		return Fragment{}, ErrQuery
++	}
++	return f, nil
++}
++
++type packetKey struct {
++	Client        [8]byte
++	Packet, Nonce uint16
++}
++type assembly struct {
++	parts    [maxFragments][]byte
++	count    byte
++	complete bool
++	expires  time.Time
++}
++
++// Assembler is owned by one server receive loop. It bounds incomplete and
++// completed groups together, expires stale fragments and suppresses duplicates.
++type Assembler struct {
++	packets   map[packetKey]*assembly
++	lastSweep time.Time
++}
++
++func (a *Assembler) Add(f Fragment, now time.Time) []byte {
++	if f.Count == 0 || f.Count > maxFragments || f.Index >= f.Count {
++		return nil
++	}
++	if a.packets == nil {
++		a.packets = make(map[packetKey]*assembly)
++	}
++	if now.Sub(a.lastSweep) >= time.Second || len(a.packets) >= maxPending {
++		for k, p := range a.packets {
++			if !now.Before(p.expires) {
++				delete(a.packets, k)
++			}
++		}
++		a.lastSweep = now
++	}
++	key := packetKey{f.Client, f.Packet, f.Nonce - uint16(f.Index)}
++	p := a.packets[key]
++	if p == nil {
++		if len(a.packets) >= maxPending {
++			return nil
++		}
++		p = &assembly{count: f.Count, expires: now.Add(lifetime)}
++		a.packets[key] = p
++	}
++	if p.complete || p.count != f.Count {
++		return nil
++	}
++	if prior := p.parts[f.Index]; prior != nil {
++		if !bytes.Equal(prior, f.Data) {
++			p.complete = true
++		}
++		return nil
++	}
++	p.parts[f.Index] = append([]byte(nil), f.Data...)
++	var packet []byte
++	for i := byte(0); i < p.count; i++ {
++		if p.parts[i] == nil {
++			return nil
++		}
++		if i+1 < p.count && len(p.parts[i]) != len(p.parts[0]) {
++			p.complete = true
++			return nil
++		}
++		if i+1 == p.count && len(p.parts[i]) > len(p.parts[0]) {
++			p.complete = true
++			return nil
++		}
++		packet = append(packet, p.parts[i]...)
++	}
++	p.complete = true
++	if len(packet) > PacketSize {
++		return nil
++	}
++	return packet
++}
+--- /dev/null
++++ b/shorttxt/query_test.go
+@@ -0,0 +1,147 @@
++package shorttxt
++
++import (
++	"bytes"
++	"encoding/hex"
++	"testing"
++	"time"
++
++	"www.bamsoftware.com/git/dnstt.git/dns"
++)
++
++func TestShortTXTWireVector(t *testing.T) {
++	domain, _ := dns.ParseName("d.example")
++	f := Fragment{Client: [8]byte{1, 2, 3, 4, 5, 6, 7, 8}, Packet: 0x1234, Nonce: 0x5678, Count: 1, Data: []byte("abcdefgh")}
++	q, err := Query(domain, f, 0, 512, 0x9abc)
++	if err != nil {
++		t.Fatal(err)
++	}
++	wire, err := q.WireFormat()
++	if err != nil {
++		t.Fatal(err)
++	}
++	want, _ := hex.DecodeString("9abc010000010000000000002331616562616762616661796471716572756b7a346261796c636d6e73676b7a74686e610164076578616d706c650000100001")
++	if !bytes.Equal(wire, want) {
++		t.Fatalf("query envelope changed: %x", wire)
++	}
++	parsed, err := Parse(q, domain)
++	if err != nil || parsed.Client != f.Client || parsed.Packet != f.Packet || parsed.Nonce != f.Nonce || !bytes.Equal(parsed.Data, f.Data) {
++		t.Fatal(parsed, err)
++	}
++}
++
++func TestShortTXTFragmentReassembly(t *testing.T) {
++	for _, name := range []string{"d.example", "ns.fastdns3.wyrhub.xyz", "a-very-long-tunnel-subdomain.example.test"} {
++		for _, ceiling := range []int{0, 60, 255} {
++			domain, _ := dns.ParseName(name)
++			capacity, extended, err := Parameters(domain, ceiling)
++			if err != nil {
++				continue
++			}
++			packet := make([]byte, PacketSize)
++			for i := range packet {
++				packet[i] = byte(i * 73)
++			}
++			count := (len(packet) + capacity - 1) / capacity
++			fragments := make([]Fragment, count)
++			for i := range fragments {
++				f := Fragment{Client: [8]byte{3}, Packet: 4, Nonce: 65534 + uint16(i), Count: byte(count), Index: byte(i), Data: packet[i*capacity : min((i+1)*capacity, len(packet))]}
++				q, err := Query(domain, f, ceiling, 512, uint16(i))
++				if err != nil {
++					t.Fatal(err)
++				}
++				if !extended && nameSize(q.Question[0].Name) > 60 {
++					t.Fatal("not a short query")
++				}
++				if ceiling != 0 && nameSize(q.Question[0].Name) > ceiling {
++					t.Fatal("exceeded saved QNAME limit")
++				}
++				fragments[i], err = Parse(q, domain)
++				if err != nil {
++					t.Fatal(name, capacity, err)
++				}
++			}
++			var assembler Assembler
++			var got []byte
++			for i := len(fragments) - 1; i >= 0; i-- {
++				if data := assembler.Add(fragments[i], time.Now()); data != nil {
++					got = data
++				}
++				if data := assembler.Add(fragments[i], time.Now()); data != nil {
++					t.Fatal("duplicate fragment replayed a packet")
++				}
++			}
++			if !bytes.Equal(got, packet) {
++				t.Fatal("out-of-order fragments changed packet")
++			}
++		}
++	}
++}
++
++func TestShortTXTManualCeilingAndProfiles(t *testing.T) {
++	domain, _ := dns.ParseName("d.example")
++	for _, limit := range []int{1, 32, 48, 55, 60, 191, 255} {
++		capacity, _, err := Parameters(domain, limit)
++		if err != nil {
++			continue
++		}
++		f := Fragment{Count: 2, Data: make([]byte, capacity)}
++		q, err := Query(domain, f, limit, 512, 4)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if _, err = Parse(q, domain); err != nil {
++			t.Fatalf("saved ceiling %d rejected: %v", limit, err)
++		}
++	}
++	for _, limit := range []int{512, 600, 768, 1024, 1232, 4096} {
++		f := Fragment{Index: Profile(limit)}
++		q, err := Query(domain, f, 0, limit, 5)
++		if err != nil {
++			t.Fatal(err)
++		}
++		got, err := Parse(q, domain)
++		if err != nil || got.ResponseLimit() > limit {
++			t.Fatal("poll raised saved response ceiling")
++		}
++	}
++}
++
++func TestShortTXTRejectsMalformedQueries(t *testing.T) {
++	domain, _ := dns.ParseName("d.example")
++	for _, mutate := range []func(*dns.Message){
++		func(q *dns.Message) { q.Flags |= 0x8000 },
++		func(q *dns.Message) { q.Flags |= 0x0800 },
++		func(q *dns.Message) { q.Question = append(q.Question, q.Question[0]) },
++		func(q *dns.Message) { q.Question[0].Class = 3 },
++		func(q *dns.Message) { q.Question[0].Type = 10 },
++		func(q *dns.Message) { q.Question[0].Name[0][1] = '!' },
++		func(q *dns.Message) { q.Question[0].Name[0] = []byte("1aaaa") },
++		func(q *dns.Message) { q.Additional = []dns.RR{{Type: dns.RRTypeOPT, TTL: 0x10000}} },
++		func(q *dns.Message) { q.Additional = []dns.RR{{Type: dns.RRTypeOPT}, {Type: dns.RRTypeOPT}} },
++	} {
++		q, err := Query(domain, Fragment{}, 0, 512, 5)
++		if err != nil {
++			t.Fatal(err)
++		}
++		mutate(q)
++		if _, err := Parse(q, domain); err == nil {
++			t.Fatal("accepted malformed query")
++		}
++	}
++}
++
++func TestShortTXTAssembliesExpireAndStayBounded(t *testing.T) {
++	var a Assembler
++	now := time.Now()
++	for i := 0; i < maxPending+2; i++ {
++		a.Add(Fragment{Packet: uint16(i), Count: 2, Data: []byte("abcdefgh")}, now)
++	}
++	if len(a.packets) != maxPending {
++		t.Fatal("unbounded fragment state", len(a.packets))
++	}
++	a.Add(Fragment{Packet: 42, Count: 1, Data: []byte("abcdefgh")}, now.Add(lifetime+time.Second))
++	if len(a.packets) != 1 {
++		t.Fatal("stale state retained", len(a.packets))
++	}
++}

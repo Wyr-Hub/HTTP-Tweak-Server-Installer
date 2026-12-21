@@ -1,0 +1,5 @@
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+assets/linux-amd64/* -text
+assets/linux-amd64/*.json text eol=lf
