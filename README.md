@@ -163,8 +163,9 @@ all interfaces, and generates one client peer. If a local DNS stub occupies
 UDP/53, use `--bind` with the server IPv4 address that receives tunnel traffic
 so the DNS router can use port 53 on that interface. OpenVPN and WireGuard enable IPv4 forwarding and install
 iptables rules scoped to their tunnel interfaces and address ranges. The
-installer uses `10.79.10.0/24` for OpenVPN TCP, `10.79.11.0/24` for OpenVPN
-UDP, and `10.79.12.0/24` for WireGuard.
+installer uses `10.80.0.0/16` for OpenVPN TCP and `10.81.0.0/16` for OpenVPN
+UDP on fresh installs. WireGuard uses `10.79.12.0/24`. Updates preserve saved
+pools; older installations can retain `10.79.10.0/24` and `10.79.11.0/24`.
 
 Connection admission follows available server resources and protocol/address-pool
 bounds. Clients retain their TCP_NODELAY preferences.
